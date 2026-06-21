@@ -168,3 +168,37 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = functions.https.onCa
 
   return { success: true }
 })
+
+// ─── 5. Contact Reply Email ───────────────────────────────────────────────────
+export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = functions.https.onCall(async (data: any, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated')
+  }
+
+  const { toEmail, subject, message } = data
+
+  if (!toEmail || !message) {
+    throw new functions.https.HttpsError('invalid-argument', 'Missing required fields')
+  }
+
+  const transporter = createTransporter()
+
+  await transporter.sendMail({
+    from: `"Humane Care Residential Homes" <${process.env.SMTP_USER}>`,
+    to: toEmail,
+    subject: subject || `Re: Your Inquiry — Humane Care Residential Homes`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+        <div style="background-color: #499D95; padding: 24px; border-radius: 8px 8px 0 0;">
+          <h2 style="color: white; margin: 0;">Humane Care Residential Homes</h2>
+          <p style="color: rgba(255,255,255,0.85); margin: 4px 0 0;">9006 Celestial Lane, Chesterfield, VA 23832</p>
+        </div>
+        <div style="background: white; padding: 24px; border-radius: 0 0 8px 8px; border: 1px solid #e5e5e5;">
+          <p style="white-space: pre-wrap; line-height: 1.6; color: #333;">${message}</p>
+        </div>
+      </div>
+    `,
+  })
+
+  return { success: true }
+})

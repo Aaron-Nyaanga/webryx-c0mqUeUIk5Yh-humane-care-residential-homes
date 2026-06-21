@@ -1,15 +1,23 @@
 import React, { useState, useEffect } from 'react'
-import { query, orderBy, onSnapshot, updateDoc } from 'firebase/firestore'
+import { query, orderBy, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore'
 import { useAuth } from '../../context/AuthContext'
 import { appColl, appDoc } from '../../firebase/config'
+import ContactReplyModal from '../../components/admin/ContactReplyModal'
 
-const TABS = ['All', 'New', 'Reviewed']
+const TABS = ['All', 'New', 'Reviewed', 'Replied']
 
 function StatusBadge({ status }) {
   if (status === 'new') {
     return (
       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#499D95] text-white">
         New
+      </span>
+    )
+  }
+  if (status === 'replied') {
+    return (
+      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">
+        Replied
       </span>
     )
   }
@@ -55,6 +63,7 @@ export default function ContactSubmissions() {
   const [activeTab, setActiveTab] = useState('All')
   const [expandedId, setExpandedId] = useState(null)
   const [updating, setUpdating] = useState(null)
+  const [replyTarget, setReplyTarget] = useState(null)
 
   useEffect(() => {
     if (!user) return
@@ -82,12 +91,28 @@ export default function ContactSubmissions() {
     }
   }
 
+  const handleMarkReplied = async (id, replyMessage) => {
+    await updateDoc(appDoc('contactSubmissions', id), {
+      status: 'replied',
+      repliedAt: serverTimestamp(),
+      replyMessage,
+    })
+  }
+
   const toggleExpand = (id) => {
     setExpandedId(prev => (prev === id ? null : id))
   }
 
   return (
     <div>
+      <ContactReplyModal
+        submission={replyTarget}
+        onClose={() => setReplyTarget(null)}
+        onSent={async (message) => {
+          await handleMarkReplied(replyTarget.id, message)
+          setReplyTarget(null)
+        }}
+      />
       {/* Heading + summary bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
@@ -179,15 +204,23 @@ export default function ContactSubmissions() {
                       <StatusBadge status={s.status || 'new'} />
                     </td>
                     <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
-                      {(s.status || 'new') === 'new' && (
+                      <div className="flex items-center gap-2">
+                        {(s.status || 'new') === 'new' && (
+                          <button
+                            disabled={updating === s.id}
+                            onClick={() => handleMarkReviewed(s.id)}
+                            className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+                          >
+                            {updating === s.id ? 'Saving...' : 'Mark Reviewed'}
+                          </button>
+                        )}
                         <button
-                          disabled={updating === s.id}
-                          onClick={() => handleMarkReviewed(s.id)}
-                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+                          onClick={() => setReplyTarget(s)}
+                          className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#499D95] text-white hover:bg-[#387A74] transition-colors"
                         >
-                          {updating === s.id ? 'Saving...' : 'Mark Reviewed'}
+                          Reply
                         </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                   {expandedId === s.id && (
@@ -254,15 +287,23 @@ export default function ContactSubmissions() {
                 <div className="border-t border-gray-100 px-4 py-3 bg-gray-50">
                   <p className="text-xs font-semibold text-gray-500 uppercase mb-1">Message</p>
                   <p className="text-sm text-gray-700 whitespace-pre-wrap">{s.message || '—'}</p>
-                  {(s.status || 'new') === 'new' && (
+                  <div className="flex items-center gap-2 mt-3">
+                    {(s.status || 'new') === 'new' && (
+                      <button
+                        disabled={updating === s.id}
+                        onClick={() => handleMarkReviewed(s.id)}
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+                      >
+                        {updating === s.id ? 'Saving...' : 'Mark Reviewed'}
+                      </button>
+                    )}
                     <button
-                      disabled={updating === s.id}
-                      onClick={() => handleMarkReviewed(s.id)}
-                      className="mt-3 text-xs font-semibold px-3 py-1.5 rounded-lg bg-gray-100 text-gray-600 hover:bg-gray-200 disabled:opacity-50 transition-colors"
+                      onClick={() => setReplyTarget(s)}
+                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#499D95] text-white hover:bg-[#387A74] transition-colors"
                     >
-                      {updating === s.id ? 'Saving...' : 'Mark Reviewed'}
+                      Reply
                     </button>
-                  )}
+                  </div>
                 </div>
               )}
             </div>
