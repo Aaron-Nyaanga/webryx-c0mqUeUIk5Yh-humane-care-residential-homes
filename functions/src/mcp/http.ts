@@ -113,11 +113,14 @@ function serviceFor(env: McpEnv, injected?: StaffingService): StaffingService {
   return createStaffingService(createAdminStore(env.clientId, env.appId))
 }
 
-function instructions(allowWrites: boolean): string {
+function instructions(allowWrites: boolean, allowNotify: boolean): string {
   const writes = allowWrites
-    ? 'Write tools are on: approve or decline shift requests, record or undo call-outs, and keep someone on a shift.'
-    : 'Write tools are off. Set MCP_ALLOW_WRITES=true on the server to change data.'
-  return `Humane Care staffing for one home. ${writes} Reads cover staff, the draft and posted schedule, shift requests, call-outs, availability, and coverage suggestions. Writes follow the admin schedule page, update the draft and the posted schedule together, and do not send email. Staff see the result in the portal. A call-out opens a spot; there is no separate coverage flag.`
+    ? 'Write tools are on: assign, remove, and swap shifts, and decide shift requests and call-outs.'
+    : 'Write tools are off. Set MCP_ALLOW_WRITES=true on the server to change the schedule.'
+  const notify = allowNotify
+    ? 'Email tools are on. They preview unless confirm is true, and they send only when SMTP_USER and SMTP_PASS are set.'
+    : 'Email tools are off. Set MCP_ALLOW_NOTIFY=true to preview or send staff email.'
+  return `Humane Care staffing for one home. ${writes} ${notify} Reads cover staff, the draft and posted schedule, shift requests, call-outs, availability, and coverage suggestions. Schedule writes update the draft and the posted copy together. A call-out opens a spot; there is no separate coverage flag.`
 }
 
 function toolResult(ok: boolean, text: string, data?: unknown) {
@@ -236,11 +239,11 @@ async function dispatch(method: string, params: Record<string, unknown>, id: Rpc
       protocolVersion: negotiatedVersion(params.protocolVersion),
       capabilities: { tools: { listChanged: false } },
       serverInfo: { name: 'humane-care-staffing', title: 'Humane Care staffing', version: '1.0.0' },
-      instructions: instructions(env.allowWrites),
+      instructions: instructions(env.allowWrites, env.allowNotify),
     })
   }
   if (method === 'ping' || method === 'logging/setLevel') return ok({})
-  if (method === 'tools/list') return ok({ tools: visibleTools(env.allowWrites).map(toolDescriptor) })
+  if (method === 'tools/list') return ok({ tools: visibleTools(env.allowWrites, env.allowNotify).map(toolDescriptor) })
   if (method === 'tools/call') {
     if (typeof params.name !== 'string' || !params.name) return { status: 200, body: rpcError(id, -32602, 'Tool name is required.') }
     const args = params.arguments === undefined ? {} : params.arguments
@@ -250,6 +253,7 @@ async function dispatch(method: string, params: Record<string, unknown>, id: Rpc
     const tool = findTool(params.name)
     if (!tool) return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${params.name}`) }
     if (tool.write && !env.allowWrites) return ok(toolResult(false, 'Writes are turned off. Set MCP_ALLOW_WRITES=true on the server to allow this.'))
+    if (tool.notify && !env.allowNotify) return ok(toolResult(false, 'Email is turned off. Set MCP_ALLOW_NOTIFY=true on the server to preview or send.'))
     try {
       const outcome = await service[tool.call](args as Record<string, unknown>)
       if (!outcome.ok) return ok(toolResult(false, outcome.message))

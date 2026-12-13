@@ -327,7 +327,7 @@ async function getAvailability(store, input, clock) {
     };
 }
 async function suggestCoverage(store, input, clock) {
-    var _a, _b;
+    var _a, _b, _c;
     const date = (0, ids_1.parseDate)(input.date);
     const shift = (0, ids_1.parseShift)(input.shift);
     const month = date.slice(0, 7);
@@ -337,19 +337,26 @@ async function suggestCoverage(store, input, clock) {
     const basis = loaded.draft ? 'draft' : loaded.posted ? 'posted' : 'none';
     const assignments = loaded.draft ? loaded.merged : loaded.postedAssignments;
     const result = (0, suggest_js_1.candidatesFor)(contextForRules(loaded, assignments), date, shift);
-    const mapFit = (fit) => ({
+    const span = ((_a = result.gap) !== null && _a !== void 0 ? _a : (0, rules_js_1.usualTimes)(shift));
+    const hoursAdded = span.to - span.from;
+    const mapFit = (fit, eligible) => ({
         staffId: fit.person.id,
         name: fit.person.name,
         job: fit.person.job,
         phone: fit.person.phone,
+        shift,
+        from: span.from,
+        to: span.to,
+        hoursAdded,
         hoursThisWeek: fit.hours,
+        eligible,
         reasons: fit.reasons,
     });
     return Object.assign(Object.assign({ date, dateLabel: (0, rules_js_1.formatDate)(date) }, shiftInfo(shift)), { basis, note: basis === 'none'
             ? 'There is no schedule for this month yet.'
             : result.gap
                 ? null
-                : 'That shift has no open spot on the schedule used here.', gap: result.gap ? describeSpot(Object.assign(Object.assign({}, result.gap), { date, shift })) : null, best: ((_a = result.best) !== null && _a !== void 0 ? _a : []).map(mapFit), others: ((_b = result.others) !== null && _b !== void 0 ? _b : []).map(mapFit) });
+                : 'That shift has no open spot on the schedule used here.', gap: result.gap ? describeSpot(Object.assign(Object.assign({}, result.gap), { date, shift })) : null, best: ((_b = result.best) !== null && _b !== void 0 ? _b : []).map((fit) => mapFit(fit, true)), others: ((_c = result.others) !== null && _c !== void 0 ? _c : []).map((fit) => mapFit(fit, false)) });
 }
 async function listAudit(store, input) {
     const limit = input.limit === undefined ? 20 : input.limit;
@@ -359,7 +366,7 @@ async function listAudit(store, input) {
     const docs = await store.list('auditLog', { orderBy: 'at', direction: 'desc', limit });
     return {
         entries: docs.map((doc) => {
-            var _a, _b, _c, _d, _e, _f, _g, _h;
+            var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l;
             return ({
                 id: doc.id,
                 actor: (_a = doc.data.actor) !== null && _a !== void 0 ? _a : null,
@@ -370,6 +377,9 @@ async function listAudit(store, input) {
                 shift: (_f = doc.data.shift) !== null && _f !== void 0 ? _f : null,
                 requestId: (_g = doc.data.requestId) !== null && _g !== void 0 ? _g : null,
                 summary: (_h = doc.data.summary) !== null && _h !== void 0 ? _h : null,
+                reason: (_j = doc.data.reason) !== null && _j !== void 0 ? _j : null,
+                recipients: (_k = jsonSafe(doc.data.recipients)) !== null && _k !== void 0 ? _k : null,
+                text: (_l = doc.data.text) !== null && _l !== void 0 ? _l : null,
             });
         }),
     };

@@ -3,6 +3,8 @@ import {
 } from './actions'
 import { systemClock, type Clock } from './clock'
 import { ActionError } from './errors'
+import { assignToShift, removeFromShift, swapShifts } from './fill'
+import { createMailProvider, notifyOpenShift, notifyStaff, type MailProvider } from './notify'
 import {
   getAvailability, getSchedule, listAudit, listCallOuts, listShiftRequests, listStaff, suggestCoverage,
 } from './queries'
@@ -31,6 +33,11 @@ export interface StaffingService {
   recordCallOut(args: Record<string, unknown>): Promise<ToolResult>
   keepOnShift(args: Record<string, unknown>): Promise<ToolResult>
   undoCallOut(args: Record<string, unknown>): Promise<ToolResult>
+  assignToShift(args: Record<string, unknown>): Promise<ToolResult>
+  removeFromShift(args: Record<string, unknown>): Promise<ToolResult>
+  swapShifts(args: Record<string, unknown>): Promise<ToolResult>
+  notifyOpenShift(args: Record<string, unknown>): Promise<ToolResult>
+  notifyStaff(args: Record<string, unknown>): Promise<ToolResult>
 }
 
 function wrap(fn: (args: Record<string, unknown>) => Promise<unknown>) {
@@ -44,7 +51,7 @@ function wrap(fn: (args: Record<string, unknown>) => Promise<unknown>) {
   }
 }
 
-export function createStaffingService(store: Store, clock: Clock = systemClock()): StaffingService {
+export function createStaffingService(store: Store, clock: Clock = systemClock(), mail: MailProvider = createMailProvider()): StaffingService {
   return {
     listStaff: wrap((args) => listStaff(store, args)),
     getSchedule: wrap((args) => getSchedule(store, args, clock)),
@@ -58,6 +65,11 @@ export function createStaffingService(store: Store, clock: Clock = systemClock()
     recordCallOut: wrap((args) => recordCallOut(store, args, clock)),
     keepOnShift: wrap((args) => keepOnShift(store, args)),
     undoCallOut: wrap((args) => undoCallOut(store, args)),
+    assignToShift: wrap((args) => assignToShift(store, args)),
+    removeFromShift: wrap((args) => removeFromShift(store, args)),
+    swapShifts: wrap((args) => swapShifts(store, args)),
+    notifyOpenShift: wrap((args) => notifyOpenShift(store, args, clock, mail)),
+    notifyStaff: wrap((args) => notifyStaff(store, args, mail)),
   }
 }
 
@@ -76,5 +88,10 @@ export function unconfiguredStaffingService(message: string): StaffingService {
     recordCallOut: fail,
     keepOnShift: fail,
     undoCallOut: fail,
+    assignToShift: fail,
+    removeFromShift: fail,
+    swapShifts: fail,
+    notifyOpenShift: fail,
+    notifyStaff: fail,
   }
 }

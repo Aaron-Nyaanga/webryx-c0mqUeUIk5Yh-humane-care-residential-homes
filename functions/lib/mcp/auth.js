@@ -22,7 +22,7 @@ function readVar(source, name) {
     return trimmed === '' ? undefined : trimmed;
 }
 function readMcpEnv(source = process.env) {
-    var _a, _b;
+    var _a, _b, _c;
     const extra = ((_a = readVar(source, 'MCP_ALLOWED_ORIGINS')) !== null && _a !== void 0 ? _a : '')
         .split(',')
         .map((item) => item.trim())
@@ -30,6 +30,7 @@ function readMcpEnv(source = process.env) {
     return {
         token: readVar(source, 'MCP_API_TOKEN'),
         allowWrites: ((_b = readVar(source, 'MCP_ALLOW_WRITES')) === null || _b === void 0 ? void 0 : _b.toLowerCase()) === 'true',
+        allowNotify: ((_c = readVar(source, 'MCP_ALLOW_NOTIFY')) === null || _c === void 0 ? void 0 : _c.toLowerCase()) === 'true',
         clientId: readVar(source, 'MCP_CLIENT_ID'),
         appId: readVar(source, 'MCP_APP_ID'),
         allowedOrigins: [...DEFAULT_ORIGINS, ...extra],

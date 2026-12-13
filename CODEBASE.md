@@ -90,7 +90,14 @@ The MCP server is the Cloud Function `CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp` (`us-centra
 
 `client/vercel.json` rewrites `/mcp` to that function, ahead of the SPA fallback. That path goes live with the next Vercel deploy of the merged website. It does not require a Firebase Hosting deploy.
 
-Set `MCP_API_TOKEN`, `MCP_CLIENT_ID`, and `MCP_APP_ID` on the function. Set `MCP_ALLOW_WRITES` to `true` only when write tools should run. Do not commit those values.
+Set these on the Cloud Function. Do not commit them. `functions/.env` is not gitignored.
+
+- `MCP_API_TOKEN`, `MCP_CLIENT_ID`, `MCP_APP_ID` — required. The ids are the website's `VITE_CLIENT_ID` and `VITE_APP_ID`.
+- `MCP_ALLOW_WRITES=true` — schedule changes, including assign, remove, and swap. Leave unset for read-only.
+- `MCP_ALLOW_NOTIFY=true` — staff email. Separate from writes. Tools preview until `confirm` is true.
+- `SMTP_USER` and `SMTP_PASS` — the Gmail account the website already uses (Nodemailer). Required before a confirmed email is sent. There is no SMS provider.
+
+Deploy the function only, from `functions/`: `npm run deploy`. The `/mcp` path is published by the next Vercel deploy of the website, not by Firebase Hosting.
 
 Direct URL, as soon as the function is deployed:
 

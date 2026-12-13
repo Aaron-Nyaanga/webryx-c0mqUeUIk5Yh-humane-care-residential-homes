@@ -413,12 +413,19 @@ export async function suggestCoverage(store: Store, input: Record<string, unknow
     best: Array<{ person: Staff, hours: number, reasons: string[] }>
     others: Array<{ person: Staff, hours: number, reasons: string[] }>
   }
-  const mapFit = (fit: { person: Staff, hours: number, reasons: string[] }) => ({
+  const span = (result.gap ?? usualTimes(shift)) as { from: number, to: number }
+  const hoursAdded = span.to - span.from
+  const mapFit = (fit: { person: Staff, hours: number, reasons: string[] }, eligible: boolean) => ({
     staffId: fit.person.id,
     name: fit.person.name,
     job: fit.person.job,
     phone: fit.person.phone,
+    shift,
+    from: span.from,
+    to: span.to,
+    hoursAdded,
     hoursThisWeek: fit.hours,
+    eligible,
     reasons: fit.reasons,
   })
   return {
@@ -432,8 +439,8 @@ export async function suggestCoverage(store: Store, input: Record<string, unknow
         ? null
         : 'That shift has no open spot on the schedule used here.',
     gap: result.gap ? describeSpot({ ...result.gap, date, shift }) : null,
-    best: (result.best ?? []).map(mapFit),
-    others: (result.others ?? []).map(mapFit),
+    best: (result.best ?? []).map((fit) => mapFit(fit, true)),
+    others: (result.others ?? []).map((fit) => mapFit(fit, false)),
   }
 }
 
@@ -454,6 +461,9 @@ export async function listAudit(store: Store, input: Record<string, unknown>) {
       shift: doc.data.shift ?? null,
       requestId: doc.data.requestId ?? null,
       summary: doc.data.summary ?? null,
+      reason: doc.data.reason ?? null,
+      recipients: jsonSafe(doc.data.recipients) ?? null,
+      text: doc.data.text ?? null,
     })),
   }
 }
