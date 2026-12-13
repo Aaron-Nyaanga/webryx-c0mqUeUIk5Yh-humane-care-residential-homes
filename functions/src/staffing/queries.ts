@@ -1,6 +1,6 @@
 import {
   JOBS, SHIFT_IDS, SHIFTS, addMonths, assignedTo, customTimes, datesIn, findProblems, formatDate, formatTimes,
-  openSpots, scheduleId, timesFor, usualTimes,
+  openSpots, picksDates, scheduleId, shiftsFor, timesFor, usualTimes,
 } from '../scheduling/rules.js'
 import { candidatesFor, reasonsAgainst } from '../scheduling/suggest.js'
 import type { Clock } from './clock'
@@ -118,12 +118,21 @@ async function loadContext(store: Store, month: string) {
     store.get('published', scheduleId(month) as string),
     store.get('settings', 'scheduling'),
   ])
-  const weekly: Record<string, unknown> = {}
-  for (const doc of availability) weekly[doc.id] = doc.data.weekly ?? {}
+  const usualOf = new Map(availability.map((doc) => [doc.id, doc.data]))
+  const monthlyOf = new Map<string, Doc>()
   const offDates: Record<string, unknown> = {}
   for (const doc of monthly) {
     const staffId = typeof doc.data.staffId === 'string' ? doc.data.staffId : doc.id.slice(month.length + 1)
+    monthlyOf.set(staffId, doc.data)
     offDates[staffId] = Array.isArray(doc.data.offDates) ? doc.data.offDates : []
+  }
+  // By weekday, or by date for people who pick dates each month
+  const weekly: Record<string, unknown> = {}
+  const pickers = new Set<string>()
+  for (const person of staff) {
+    const { id } = person
+    weekly[id] = shiftsFor(person, usualOf.get(id), monthlyOf.get(id))
+    if (picksDates(usualOf.get(id), monthlyOf.get(id))) pickers.add(id)
   }
   const draftAssignments = (draft?.assignments ?? {}) as Doc
   const postedAssignments = (posted?.assignments ?? {}) as Doc
@@ -137,6 +146,8 @@ async function loadContext(store: Store, month: string) {
     staff,
     staffById: new Map(staff.map((person) => [person.id, person])),
     weekly,
+    pickers,
+    monthlyOf,
     offDates,
     monthly,
     draft,
@@ -393,7 +404,11 @@ export async function getAvailability(store: Store, input: Record<string, unknow
       name: person.name,
       job: person.job,
       active: person.active,
-      weekly: jsonSafe(loaded.weekly[person.id]) ?? {},
+      picksDates: loaded.pickers.has(person.id),
+      weekly: loaded.pickers.has(person.id) ? {} : jsonSafe(loaded.weekly[person.id]) ?? {},
+      dates: loaded.pickers.has(person.id)
+        ? jsonSafe(loaded.monthlyOf.get(person.id)?.dates) ?? {}
+        : {},
       offDates: offById.get(person.id) ?? [],
       confirmedForMonth: loaded.confirmedStaff.has(person.id),
     })),

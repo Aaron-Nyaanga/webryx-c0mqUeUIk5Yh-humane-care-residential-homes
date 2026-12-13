@@ -1,16 +1,9 @@
 import { DAYS, SHIFTS, SHIFT_IDS } from '../../scheduling/rules'
+import { pickShift } from './ui'
 
-/**
- * Checkbox for each day and shift. value: { '0': ['s1'], ... } with Sunday as 0.
- * `guaranteed` uses the same shape; those shifts show as checked and can't be changed here.
- */
-export default function WeekGrid({ value, onChange, label, guaranteed = {} }) {
-  const isFixed = (day, shift) => (guaranteed[day] ?? []).includes(shift)
-  const toggle = (day, shift) => {
-    const current = value[day] ?? []
-    const next = current.includes(shift) ? current.filter((s) => s !== shift) : [...current, shift]
-    onChange({ ...value, [day]: next })
-  }
+/** Checkbox for each day and shift. value: { '0': ['s1'], ... } with Sunday as 0. */
+export default function WeekGrid({ value, onChange, label }) {
+  const toggle = (day, shift) => onChange({ ...value, [day]: pickShift(value[day] ?? [], shift) })
   return (
     <table className="w-full text-sm">
       <caption className="sr-only">{label}</caption>
@@ -31,16 +24,14 @@ export default function WeekGrid({ value, onChange, label, guaranteed = {} }) {
             <th scope="row" className="text-left font-normal text-gray-700 py-1">{name}</th>
             {SHIFT_IDS.map((s) => (
               <td key={s} className="text-center">
-                <label className={`inline-flex flex-col items-center p-2.5 ${isFixed(day, s) ? '' : 'cursor-pointer'}`}>
+                <label className="inline-flex p-2.5 cursor-pointer">
                   <input
                     type="checkbox"
                     className="w-5 h-5 accent-[#387A74]"
-                    aria-label={`${label}: ${name} ${SHIFTS[s].name}${isFixed(day, s) ? ', guaranteed' : ''}`}
-                    checked={isFixed(day, s) || (value[day] ?? []).includes(s)}
-                    disabled={isFixed(day, s)}
+                    aria-label={`${label}: ${name} ${SHIFTS[s].name}`}
+                    checked={(value[day] ?? []).includes(s)}
                     onChange={() => toggle(day, s)}
                   />
-                  {isFixed(day, s) && <span className="text-[11px] text-[#387A74] font-semibold">Guaranteed</span>}
                 </label>
               </td>
             ))}

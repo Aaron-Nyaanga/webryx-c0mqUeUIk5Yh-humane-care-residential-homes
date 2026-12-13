@@ -197,10 +197,28 @@ export const maxHoursOf = (person) => Number(person.maxHours) || FULL_TIME_HOURS
 export const isGuaranteed = (person, date, shift) =>
   (person.guaranteed?.[weekday(date)] ?? []).includes(shift)
 
-/** Guaranteed shifts count as available; a date marked off always wins. */
+/** True when someone picks their dates for that month. A month confirmed on a usual week keeps it. */
+export const picksDates = (usual, monthly) => Boolean(monthly ? monthly.dates : usual?.varies)
+
+/**
+ * The shifts someone can work in a month: by weekday ({ '0': ['s1'] }) for a usual week, or by date
+ * ({ '2027-02-05': ['s1'] }) when their weeks vary. What they picked replaces their guaranteed
+ * shifts, which then only decide who is placed first. Until they pick, guaranteed shifts count.
+ */
+export function shiftsFor(person, usual, monthly) {
+  const guaranteed = person.guaranteed ?? {}
+  if (picksDates(usual, monthly)) return monthly?.dates ?? guaranteed
+  const weekly = usual?.weekly ?? {}
+  if (usual?.varies === false) return weekly
+  // Weeks saved before `varies` existed left guaranteed shifts out, so add them
+  return Object.fromEntries(DAYS.map((_, day) => [day, [...new Set([...(weekly[day] ?? []), ...(guaranteed[day] ?? [])])].sort()]))
+}
+
+/** `weekly` holds each person's `shiftsFor`. A date marked off always wins. */
 export function isAvailable(person, date, shift, weekly, offDates) {
   if ((offDates[person.id] ?? []).includes(date)) return false
-  return isGuaranteed(person, date, shift) || (weekly[person.id]?.[weekday(date)] ?? []).includes(shift)
+  const own = weekly[person.id] ?? {}
+  return (own[date] ?? own[weekday(date)] ?? []).includes(shift)
 }
 
 /**

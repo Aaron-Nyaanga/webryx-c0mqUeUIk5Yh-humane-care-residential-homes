@@ -53,9 +53,9 @@ Fields:
 
 Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm), "s3" (9pm-9am). Weekday keys are "0" (Sunday) to "6".
 
-- staff/{id}: name, email, job ("nurse" | "dsp"), employment ("full" | "part"), maxHours, guaranteed ({ weekday: [shift] }), active, phone (optional). uid and hasAccess are set only by the setStaffAccess function. users/{uid}.staffId links a login to this record.
-- availability/{staffId}: weekly ({ weekday: [shift] }), updatedAt
-- monthAvailability/{month_staffId}: month, staffId, offDates, confirmedAt
+- staff/{id}: name, email, job ("nurse" | "dsp"), employment ("full" | "part"), maxHours, guaranteed ({ weekday: [shift] }; placed first when their own availability includes the shift, and used alone until they enter any), active, phone (optional). uid and hasAccess are set only by the setStaffAccess function. users/{uid}.staffId links a login to this record.
+- availability/{staffId}: weekly ({ weekday: [shift] }), varies (true when they pick dates each month instead of a usual week; missing on weeks saved before guaranteed shifts could be changed, so those shifts are added to `weekly`), updatedAt
+- monthAvailability/{month_staffId}: month, staffId, offDates, dates (optional, { date: [shift] }), confirmedAt. When `dates` is present it replaces the usual week and guaranteed shifts for that month: a guaranteed shift is placed first only on dates where they picked it.
 - schedules/{home_month}: homeId, month, assignments ({ date: { shift: [staffId], times?: { shift: { staffId: { from, to } } } } }), callOuts ({ date_shift_staffId: { date, shift, staffId, times, recordedAt } }), updatedAt. Draft, managers only. `times` holds only people working different hours, counted from midnight of `date` (12am-9am on a night shift is 24 to 33). callOuts must never be copied to published.
 - published/{home_month}: the posted copy staff can read, plus people ({ staffId: { name, job } }) and publishedAt
 - shiftRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "approved" | "declined"), createdAt, decidedAt

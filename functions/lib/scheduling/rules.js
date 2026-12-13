@@ -2,12 +2,13 @@
 // Scheduling rules shared by the draft generator, the manager screens and the staff portal.
 // Dates are 'YYYY-MM-DD' strings and months 'YYYY-MM', so time zones can't shift a day.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.openSpots = exports.isGuaranteed = exports.maxHoursOf = exports.workingAround = exports.startDate = exports.formatTimes = exports.formatHour = exports.hoursFor = exports.timesFor = exports.customTimes = exports.usualTimes = exports.assignedTo = exports.scheduleId = exports.formatDate = exports.formatMonth = exports.currentMonth = exports.datesIn = exports.addMonths = exports.weekStart = exports.weekday = exports.addDays = exports.teamOf = exports.TEAMS = exports.MIN_REST_HOURS = exports.OVERTIME_AFTER = exports.FULL_TIME_HOURS = exports.TEAM_SIZE = exports.JOBS = exports.DAYS = exports.SHIFT_IDS = exports.SHIFTS = exports.HOME_ID = void 0;
+exports.openSpots = exports.picksDates = exports.isGuaranteed = exports.maxHoursOf = exports.workingAround = exports.startDate = exports.formatTimes = exports.formatHour = exports.hoursFor = exports.timesFor = exports.customTimes = exports.usualTimes = exports.assignedTo = exports.scheduleId = exports.formatDate = exports.formatMonth = exports.currentMonth = exports.datesIn = exports.addMonths = exports.weekStart = exports.weekday = exports.addDays = exports.teamOf = exports.TEAMS = exports.MIN_REST_HOURS = exports.OVERTIME_AFTER = exports.FULL_TIME_HOURS = exports.TEAM_SIZE = exports.JOBS = exports.DAYS = exports.SHIFT_IDS = exports.SHIFTS = exports.HOME_ID = void 0;
 exports.pickTimes = pickTimes;
 exports.shiftsOf = shiftsOf;
 exports.weekHours = weekHours;
 exports.breaksRest = breaksRest;
 exports.openGaps = openGaps;
+exports.shiftsFor = shiftsFor;
 exports.isAvailable = isAvailable;
 exports.findProblems = findProblems;
 exports.HOME_ID = 'home1'; // One home for now; every schedule record already carries its home.
@@ -217,12 +218,32 @@ const maxHoursOf = (person) => Number(person.maxHours) || exports.FULL_TIME_HOUR
 exports.maxHoursOf = maxHoursOf;
 const isGuaranteed = (person, date, shift) => { var _a, _b; return ((_b = (_a = person.guaranteed) === null || _a === void 0 ? void 0 : _a[(0, exports.weekday)(date)]) !== null && _b !== void 0 ? _b : []).includes(shift); };
 exports.isGuaranteed = isGuaranteed;
-/** Guaranteed shifts count as available; a date marked off always wins. */
-function isAvailable(person, date, shift, weekly, offDates) {
+/** True when someone picks their dates for that month. A month confirmed on a usual week keeps it. */
+const picksDates = (usual, monthly) => Boolean(monthly ? monthly.dates : usual === null || usual === void 0 ? void 0 : usual.varies);
+exports.picksDates = picksDates;
+/**
+ * The shifts someone can work in a month: by weekday ({ '0': ['s1'] }) for a usual week, or by date
+ * ({ '2027-02-05': ['s1'] }) when their weeks vary. What they picked replaces their guaranteed
+ * shifts, which then only decide who is placed first. Until they pick, guaranteed shifts count.
+ */
+function shiftsFor(person, usual, monthly) {
     var _a, _b, _c;
+    const guaranteed = (_a = person.guaranteed) !== null && _a !== void 0 ? _a : {};
+    if ((0, exports.picksDates)(usual, monthly))
+        return (_b = monthly === null || monthly === void 0 ? void 0 : monthly.dates) !== null && _b !== void 0 ? _b : guaranteed;
+    const weekly = (_c = usual === null || usual === void 0 ? void 0 : usual.weekly) !== null && _c !== void 0 ? _c : {};
+    if ((usual === null || usual === void 0 ? void 0 : usual.varies) === false)
+        return weekly;
+    // Weeks saved before `varies` existed left guaranteed shifts out, so add them
+    return Object.fromEntries(exports.DAYS.map((_, day) => { var _a, _b; return [day, [...new Set([...((_a = weekly[day]) !== null && _a !== void 0 ? _a : []), ...((_b = guaranteed[day]) !== null && _b !== void 0 ? _b : [])])].sort()]; }));
+}
+/** `weekly` holds each person's `shiftsFor`. A date marked off always wins. */
+function isAvailable(person, date, shift, weekly, offDates) {
+    var _a, _b, _c, _d;
     if (((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes(date))
         return false;
-    return (0, exports.isGuaranteed)(person, date, shift) || ((_c = (_b = weekly[person.id]) === null || _b === void 0 ? void 0 : _b[(0, exports.weekday)(date)]) !== null && _c !== void 0 ? _c : []).includes(shift);
+    const own = (_b = weekly[person.id]) !== null && _b !== void 0 ? _b : {};
+    return ((_d = (_c = own[date]) !== null && _c !== void 0 ? _c : own[(0, exports.weekday)(date)]) !== null && _d !== void 0 ? _d : []).includes(shift);
 }
 /**
  * Everything a manager should look at before approving.

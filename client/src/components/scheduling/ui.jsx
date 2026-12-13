@@ -30,6 +30,11 @@ export function Notice({ notice }) {
   )
 }
 
+const OVERLAPS = { s1: 's2', s2: 's1' } // Evening is inside the day shift, so picking one drops the other
+/** Adds or removes a shift from one day's list. */
+export const pickShift = (current, shift) =>
+  current.includes(shift) ? current.filter((s) => s !== shift) : [...current.filter((s) => s !== OVERLAPS[shift]), shift].sort()
+
 /** Matches every word typed against a person's name and job, in any order. */
 export const matchesSearch = (person, search) => {
   const text = `${person.name} ${JOBS[person.job]}`.toLowerCase()
