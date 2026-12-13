@@ -1,5 +1,24 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
+    {
+      "source": "/mcp",
+      "destination": "https://us-central1-webmint-83535.cloudfunctions.net/CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp"
+    },
+    {
+      "source": "/mcp/",
+      "destination": "https://us-central1-webmint-83535.cloudfunctions.net/CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp"
+    },
     { "source": "/(.*)", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/mcp",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    },
+    {
+      "source": "/mcp/",
+      "headers": [{ "key": "x-vercel-enable-rewrite-caching", "value": "0" }]
+    }
   ]
 }

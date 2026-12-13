@@ -1,5 +1,6 @@
 import * as functions from 'firebase-functions'
 import * as admin from 'firebase-admin'
+import { handleMcpHttp } from './mcp/http'
 import { FieldValue } from 'firebase-admin/firestore'
 import * as nodemailer from 'nodemailer'
 import { randomBytes } from 'crypto'
@@ -287,3 +288,14 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
   await batch.commit()
   return { success: true, email, isManager }
 })
+
+// Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
+// Deploy this function to Firebase. The website is on Vercel: client/vercel.json
+// proxies https://humanecareresidentialhomes.com/mcp to this function on the
+// next Vercel deploy. Auth is the MCP_API_TOKEN bearer secret.
+// MCP_ALLOW_WRITES must be the string true before any write tool runs.
+// MCP_CLIENT_ID and MCP_APP_ID are the website's VITE_CLIENT_ID and VITE_APP_ID.
+// None of these are committed.
+export const CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
+  .region('us-central1')
+  .https.onRequest((req, res) => handleMcpHttp(req, res))
