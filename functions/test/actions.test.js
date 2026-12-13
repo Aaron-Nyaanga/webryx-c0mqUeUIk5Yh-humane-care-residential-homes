@@ -155,6 +155,34 @@ describe('shift requests', () => {
 })
 
 describe('call-outs', () => {
+  it('records a manager call-out when no request document exists', async () => {
+    const staffId = 'R7rON15D6fD0J8ljKXky'
+    const date = '2027-01-01'
+    const month = '2027-01'
+    const key = scheduleId(month)
+    const day = { s1: [staffId], s2: [], s3: [] }
+    const store = createMemoryStore({
+      staff: { [staffId]: { name: 'Cynthia Osoro', job: 'dsp', active: true } },
+      schedules: { [key]: { homeId: 'home1', month, assignments: { [date]: day } } },
+      published: {
+        [key]: {
+          homeId: 'home1', month, assignments: { [date]: day },
+          people: { [staffId]: { name: 'Cynthia Osoro', job: 'dsp' } },
+        },
+      },
+    })
+    const result = await service(store).recordCallOut({ date, shift: 's1', staffId })
+    assert.equal(result.ok, true, result.ok ? '' : result.message)
+    const saved = store.dump()
+    assert.deepEqual(saved.schedules[key].assignments[date].s1, [])
+    assert.deepEqual(saved.published[key].assignments[date].s1, [])
+    assert.equal(saved.published[key].callOuts, undefined)
+    assert.equal(saved.schedules[key].callOuts[`${date}_s1_${staffId}`].times, null)
+    assert.equal(saved.callOutRequests[`${date}_s1_${staffId}`].status, 'confirmed')
+    assert.equal(saved.callOutRequests[`${date}_s1_${staffId}`].createdAt, 'SERVER_TIMESTAMP')
+    assert.equal(audits(store)[0].actor, 'mcp')
+  })
+
   it('removes the person from both copies and records the call-out on the draft only', async () => {
     const store = seed(partialNight, {
       callOutRequests: {

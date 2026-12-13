@@ -8,7 +8,7 @@ import {
   type Query,
   type Transaction,
 } from 'firebase-admin/firestore'
-import { DELETE_FIELD, SERVER_TIMESTAMP, type ListQuery, type Store, type StoreTx } from './store'
+import { DELETE_FIELD, SERVER_TIMESTAMP, type ListQuery, type NestedField, type Store, type StoreTx } from './store'
 
 function isPlain(value: object): boolean {
   const proto = Object.getPrototypeOf(value)
@@ -58,9 +58,20 @@ export function createAdminStore(clientId: string, appId: string, db: Firestore 
   }
 }
 
+/** Applies a nested field update. `tx.update` must be bound or Firestore never sees `this`. */
+export function transactionUpdate(tx: Transaction, ref: DocumentReference, fields: NestedField[]) {
+  if (fields.length === 0) return
+  const args: unknown[] = []
+  for (const field of fields) {
+    if (field.path.length === 0) throw new Error('Empty field path')
+    args.push(new FieldPath(...(field.path as [string, ...string[]])), toFirestoreValue(field.value))
+  }
+  const update = tx.update.bind(tx) as (ref: DocumentReference, ...fieldValues: unknown[]) => Transaction
+  update(ref, ...args)
+}
+
 function adminTx(tx: Transaction, root: DocumentReference): StoreTx {
   let writing = false
-  const update = tx.update as unknown as (ref: DocumentReference, ...fieldValues: unknown[]) => Transaction
   return {
     async get(collection, id) {
       if (writing) throw new Error('Reads must happen before writes')
@@ -69,13 +80,9 @@ function adminTx(tx: Transaction, root: DocumentReference): StoreTx {
     },
     update(collection, id, fields) {
       writing = true
-      if (fields.length === 0) return
-      const args: unknown[] = []
-      for (const field of fields) {
-        if (field.path.length === 0) throw new Error('Empty field path')
-        args.push(new FieldPath(...(field.path as [string, ...string[]])), toFirestoreValue(field.value))
-      }
-      update(root.collection(collection).doc(id), ...args)
+      // bind keeps the Transaction as `this`. A bare call throws
+      // "Cannot read properties of undefined (reading '_writeBatch')" and commits nothing.
+      transactionUpdate(tx, root.collection(collection).doc(id), fields)
     },
     set(collection, id, data) {
       writing = true

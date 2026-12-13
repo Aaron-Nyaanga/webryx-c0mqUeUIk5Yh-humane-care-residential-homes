@@ -197,11 +197,21 @@ async function handleMcpHttp(req, res, deps = {}) {
             sendJson(res, 500, rpcError(null, -32603, 'Internal error.'));
     }
 }
+/** A short client-visible reason. The stack stays in the server log and secrets are not echoed. */
+function safeClientReason(err) {
+    if (!(err instanceof Error) || !err.message)
+        return 'Please try again.';
+    const message = err.message.replace(/Bearer\s+\S+/gi, 'Bearer [redacted]').replace(/\s+/g, ' ').trim();
+    if (/token|password|secret|credential|api[_-]?key/i.test(message))
+        return 'Please try again.';
+    return message.slice(0, 240);
+}
 function unauthorized(res) {
     res.setHeader('WWW-Authenticate', 'Bearer realm="humane-care-mcp"');
     sendJson(res, 401, { error: 'unauthorized' });
 }
 async function dispatch(method, params, id, env, service) {
+    var _a;
     const ok = (result) => ({ status: 200, body: { jsonrpc: '2.0', id, result } });
     if (method === 'initialize') {
         if (typeof params.protocolVersion !== 'string' || !params.protocolVersion) {
@@ -237,8 +247,8 @@ async function dispatch(method, params, id, env, service) {
             return ok(toolResult(true, JSON.stringify(outcome.data), outcome.data));
         }
         catch (err) {
-            console.error(`MCP tool ${params.name} failed:`, err instanceof Error ? err.message : err);
-            return ok(toolResult(false, 'That could not be completed. Please try again.'));
+            console.error(`MCP tool ${params.name} failed:`, err instanceof Error ? (_a = err.stack) !== null && _a !== void 0 ? _a : err.message : err);
+            return ok(toolResult(false, `That could not be completed. ${safeClientReason(err)}`));
         }
     }
     return { status: 404, body: rpcError(id, -32601, `Method not found: ${method}`) };
