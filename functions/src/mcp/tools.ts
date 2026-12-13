@@ -92,7 +92,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'get_availability',
     title: 'Get availability',
-    description: 'Read each person\'s usual weekly availability and the dates they marked off for a month, plus whether they confirmed that month.',
+    description: 'Read each person\'s availability for a month, the dates they marked off, and whether they confirmed that month. weekly is their usual week. People whose weeks vary have picksDates true and their shifts by date in dates; while confirmedForMonth is false they have not sent dates yet.',
     inputSchema: objectSchema({ month }),
     annotations: readOnly,
     write: false,

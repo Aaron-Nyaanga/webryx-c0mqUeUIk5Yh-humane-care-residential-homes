@@ -91,7 +91,7 @@ async function loadStaff(store) {
     return docs.map((doc) => asStaff(doc.id, doc.data)).sort(byName);
 }
 async function loadContext(store, month) {
-    var _a, _b, _c, _d, _e;
+    var _a, _b, _c, _d;
     const previous = (0, rules_js_1.addMonths)(month, -1);
     const next = (0, rules_js_1.addMonths)(month, 1);
     const [staff, availability, monthly, before, draft, after, posted, settings] = await Promise.all([
@@ -104,22 +104,33 @@ async function loadContext(store, month) {
         store.get('published', (0, rules_js_1.scheduleId)(month)),
         store.get('settings', 'scheduling'),
     ]);
-    const weekly = {};
-    for (const doc of availability)
-        weekly[doc.id] = (_a = doc.data.weekly) !== null && _a !== void 0 ? _a : {};
+    const usualOf = new Map(availability.map((doc) => [doc.id, doc.data]));
+    const monthlyOf = new Map();
     const offDates = {};
     for (const doc of monthly) {
         const staffId = typeof doc.data.staffId === 'string' ? doc.data.staffId : doc.id.slice(month.length + 1);
+        monthlyOf.set(staffId, doc.data);
         offDates[staffId] = Array.isArray(doc.data.offDates) ? doc.data.offDates : [];
     }
-    const draftAssignments = ((_b = draft === null || draft === void 0 ? void 0 : draft.assignments) !== null && _b !== void 0 ? _b : {});
-    const postedAssignments = ((_c = posted === null || posted === void 0 ? void 0 : posted.assignments) !== null && _c !== void 0 ? _c : {});
-    const merged = Object.assign(Object.assign(Object.assign({}, ((_d = before === null || before === void 0 ? void 0 : before.assignments) !== null && _d !== void 0 ? _d : {})), ((_e = after === null || after === void 0 ? void 0 : after.assignments) !== null && _e !== void 0 ? _e : {})), draftAssignments);
+    // By weekday, or by date for people who pick dates each month
+    const weekly = {};
+    const pickers = new Set();
+    for (const person of staff) {
+        const { id } = person;
+        weekly[id] = (0, rules_js_1.shiftsFor)(person, usualOf.get(id), monthlyOf.get(id));
+        if ((0, rules_js_1.picksDates)(usualOf.get(id), monthlyOf.get(id)))
+            pickers.add(id);
+    }
+    const draftAssignments = ((_a = draft === null || draft === void 0 ? void 0 : draft.assignments) !== null && _a !== void 0 ? _a : {});
+    const postedAssignments = ((_b = posted === null || posted === void 0 ? void 0 : posted.assignments) !== null && _b !== void 0 ? _b : {});
+    const merged = Object.assign(Object.assign(Object.assign({}, ((_c = before === null || before === void 0 ? void 0 : before.assignments) !== null && _c !== void 0 ? _c : {})), ((_d = after === null || after === void 0 ? void 0 : after.assignments) !== null && _d !== void 0 ? _d : {})), draftAssignments);
     const callOuts = callOutList(draft);
     return {
         staff,
         staffById: new Map(staff.map((person) => [person.id, person])),
         weekly,
+        pickers,
+        monthlyOf,
         offDates,
         monthly,
         draft,
@@ -313,14 +324,18 @@ async function getAvailability(store, input, clock) {
     return {
         month,
         people: loaded.staff.map((person) => {
-            var _a, _b;
+            var _a, _b, _c, _d;
             return ({
                 staffId: person.id,
                 name: person.name,
                 job: person.job,
                 active: person.active,
-                weekly: (_a = jsonSafe(loaded.weekly[person.id])) !== null && _a !== void 0 ? _a : {},
-                offDates: (_b = offById.get(person.id)) !== null && _b !== void 0 ? _b : [],
+                picksDates: loaded.pickers.has(person.id),
+                weekly: loaded.pickers.has(person.id) ? {} : (_a = jsonSafe(loaded.weekly[person.id])) !== null && _a !== void 0 ? _a : {},
+                dates: loaded.pickers.has(person.id)
+                    ? (_c = jsonSafe((_b = loaded.monthlyOf.get(person.id)) === null || _b === void 0 ? void 0 : _b.dates)) !== null && _c !== void 0 ? _c : {}
+                    : {},
+                offDates: (_d = offById.get(person.id)) !== null && _d !== void 0 ? _d : [],
                 confirmedForMonth: loaded.confirmedStaff.has(person.id),
             });
         }),

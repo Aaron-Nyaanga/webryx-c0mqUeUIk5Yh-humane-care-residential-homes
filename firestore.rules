@@ -80,24 +80,27 @@ service cloud.firestore {
         && (!('uid' in resource.data) || request.resource.data.email == resource.data.email);
     }
 
-    // Usual weekly availability
+    // Usual weekly availability, or varies: true for people who pick their dates each month
     match /clients/{clientId}/apps/{appId}/availability/{staffId} {
       allow list: if isManager(clientId, appId);
       allow get: if isManager(clientId, appId) || isSelf(clientId, appId, staffId);
       allow create, update: if (isManager(clientId, appId) || isSelf(clientId, appId, staffId))
-        && request.resource.data.keys().hasOnly(['weekly', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['weekly', 'varies', 'updatedAt'])
+        && request.resource.data.get('varies', false) is bool
         && request.resource.data.weekly is map
         && request.resource.data.weekly.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6']);
     }
 
-    // Dates off in one month; saving it also confirms the month. ID: YYYY-MM_staffId
+    // Dates off in one month, and the shifts by date for people whose weeks vary; saving it also confirms the month. ID: YYYY-MM_staffId
     match /clients/{clientId}/apps/{appId}/monthAvailability/{id} {
       allow list: if isManager(clientId, appId);
       allow get: if isManager(clientId, appId) || isSelf(clientId, appId, id[8:id.size()]);
-      allow create, update: if request.resource.data.keys().hasOnly(['month', 'staffId', 'offDates', 'confirmedAt'])
+      allow create, update: if request.resource.data.keys().hasOnly(['month', 'staffId', 'offDates', 'dates', 'confirmedAt'])
         && id == request.resource.data.month + '_' + request.resource.data.staffId
         && request.resource.data.offDates is list
         && request.resource.data.offDates.size() <= 31
+        && request.resource.data.get('dates', {}) is map
+        && request.resource.data.get('dates', {}).size() <= 31
         && (isManager(clientId, appId)
           || (isSelf(clientId, appId, request.resource.data.staffId)
             && !exists(/databases/$(database)/documents/clients/$(clientId)/apps/$(appId)/published/$('home1_' + request.resource.data.month))));

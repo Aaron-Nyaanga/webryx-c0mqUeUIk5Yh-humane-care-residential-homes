@@ -104,7 +104,7 @@ function StaffForm({ person, onClose, onSaved }) {
         )}
       </div>
       <h4 className="text-sm font-semibold text-gray-700">Guaranteed shifts</h4>
-      <p className="text-sm text-gray-500 mb-2">They get these every week, unless they mark the date off.</p>
+      <p className="text-sm text-gray-500 mb-2">They get these before anyone else, whenever their own availability includes the shift. Until they enter availability, they get these every week.</p>
       <div className="max-w-xl">
         <WeekGrid label="Guaranteed shifts" value={form.guaranteed} onChange={(guaranteed) => setForm({ ...form, guaranteed })} />
       </div>

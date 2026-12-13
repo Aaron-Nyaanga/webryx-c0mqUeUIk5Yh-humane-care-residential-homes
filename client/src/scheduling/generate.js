@@ -32,7 +32,7 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     weekHours(all, person.id, date) + SHIFTS[shift].hours <= Math.min(maxHoursOf(person), OVERTIME_AFTER) &&
     !breaksRest(all, person.id, date, shift)
 
-  // 1. Guaranteed shifts, unless the person marked the date off. These may exceed a
+  // 1. Guaranteed shifts, unless the person marked the date off or picked something else. These may exceed a
   //    limit; findProblems flags that for the manager.
   for (const date of dates) {
     for (const shift of SHIFT_IDS) {

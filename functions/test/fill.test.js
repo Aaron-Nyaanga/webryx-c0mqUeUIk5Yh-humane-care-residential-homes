@@ -82,6 +82,26 @@ describe('filling shifts', () => {
     assert.ok(allowed.data.overridden.some((item) => /date off/.test(item)))
   })
 
+  it('follows the dates someone picked instead of their usual week', async () => {
+    const picks = (dates) => store({
+      availability: { off: { weekly: always, varies: true } },
+      monthAvailability: dates ? { [`${month}_off`]: { month, staffId: 'off', offDates: [], dates } } : {},
+    })
+    const warned = async (data) => {
+      const result = await createStaffingService(data).assignToShift({ date, shift: 's2', staffId: 'off' })
+      assert.equal(result.ok, true, result.ok ? '' : result.message)
+      return result.data.warnings.some((item) => /usual availability/.test(item))
+    }
+    assert.equal(await warned(picks({ [date]: ['s2'] })), false)
+    assert.equal(await warned(picks({ [date]: ['s1'] })), true)
+    assert.equal(await warned(picks(null)), true)
+
+    const read = async (data) => (await createStaffingService(data).getAvailability({ month })).data.people.find((p) => p.staffId === 'off')
+    const { picksDates, weekly, dates, confirmedForMonth } = await read(picks({ [date]: ['s2'] }))
+    assert.deepEqual({ picksDates, weekly, dates, confirmedForMonth }, { picksDates: true, weekly: {}, dates: { [date]: ['s2'] }, confirmedForMonth: true })
+    assert.equal((await read(store())).picksDates, false)
+  })
+
   it('refuses a recorded call-out unless override is set', async () => {
     const saved = store({ schedule: { callOuts: { [`${date}_s1_${cynthia}`]: { date, shift: 's1', staffId: cynthia, times: null } } } })
     const blocked = await createStaffingService(saved).assignToShift({ date, shift: 's2', staffId: cynthia })

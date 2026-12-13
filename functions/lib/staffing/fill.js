@@ -75,8 +75,8 @@ function resolveHours(shift, from, to) {
 function offDatesOf(doc) {
     return Array.isArray(doc === null || doc === void 0 ? void 0 : doc.offDates) ? doc.offDates.filter((date) => typeof date === 'string') : [];
 }
-function weeklyOf(doc) {
-    const weekly = doc === null || doc === void 0 ? void 0 : doc.weekly;
+function weeklyOf(person, usual, monthly) {
+    const weekly = (0, rules_js_1.shiftsFor)(person, usual, monthly);
     if (!weekly || typeof weekly !== 'object' || Array.isArray(weekly))
         return {};
     return weekly;
@@ -179,8 +179,9 @@ async function readPersonContext(tx, personId, month) {
     if (!staffDoc || typeof staffDoc.name !== 'string' || !staffDoc.name.trim())
         throw new errors_1.ActionError('No staff member with that id.');
     const person = rosterFrom(personId, staffDoc);
-    const availability = weeklyOf(await tx.get('availability', personId));
-    const offDates = offDatesOf(await tx.get('monthAvailability', `${month}_${personId}`));
+    const monthly = await tx.get('monthAvailability', `${month}_${personId}`);
+    const availability = weeklyOf(person, await tx.get('availability', personId), monthly);
+    const offDates = offDatesOf(monthly);
     return { person, availability, offDates };
 }
 async function readMonth(tx, month) {

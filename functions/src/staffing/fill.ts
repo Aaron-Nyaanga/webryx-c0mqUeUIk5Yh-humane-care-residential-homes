@@ -1,6 +1,6 @@
 import {
   OVERTIME_AFTER, SHIFT_IDS, SHIFTS, addMonths, assignedTo, breaksRest, findProblems,
-  isAvailable, maxHoursOf, openGaps, scheduleId, usualTimes, weekHours,
+  isAvailable, maxHoursOf, openGaps, scheduleId, shiftsFor, usualTimes, weekHours,
 } from '../scheduling/rules.js'
 import { reasonsAgainst } from '../scheduling/suggest.js'
 import { ActionError } from './errors'
@@ -95,8 +95,8 @@ function offDatesOf(doc: Doc | null): string[] {
   return Array.isArray(doc?.offDates) ? doc.offDates.filter((date) => typeof date === 'string') : []
 }
 
-function weeklyOf(doc: Doc | null): Record<string, string[]> {
-  const weekly = doc?.weekly
+function weeklyOf(person: unknown, usual: Doc | null, monthly: Doc | null): Record<string, string[]> {
+  const weekly = shiftsFor(person as never, usual, monthly) as unknown
   if (!weekly || typeof weekly !== 'object' || Array.isArray(weekly)) return {}
   return weekly as Record<string, string[]>
 }
@@ -201,8 +201,9 @@ async function readPersonContext(tx: StoreTx, personId: string, month: string) {
   const staffDoc = await tx.get('staff', personId)
   if (!staffDoc || typeof staffDoc.name !== 'string' || !staffDoc.name.trim()) throw new ActionError('No staff member with that id.')
   const person = rosterFrom(personId, staffDoc)
-  const availability = weeklyOf(await tx.get('availability', personId))
-  const offDates = offDatesOf(await tx.get('monthAvailability', `${month}_${personId}`))
+  const monthly = await tx.get('monthAvailability', `${month}_${personId}`)
+  const availability = weeklyOf(person, await tx.get('availability', personId), monthly)
+  const offDates = offDatesOf(monthly)
   return { person, availability, offDates }
 }
 

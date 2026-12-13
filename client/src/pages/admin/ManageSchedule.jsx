@@ -9,7 +9,7 @@ import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
 import { reasonsAgainst } from '../../scheduling/suggest'
 import {
   HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
-  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, timesFor, usualTimes,
+  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, shiftsFor, timesFor, usualTimes,
 } from '../../scheduling/rules'
 import { sentAt } from '../../components/scheduling/CallOutAlerts'
 import HoursTable from '../../components/scheduling/HoursTable'
@@ -89,7 +89,11 @@ export default function ManageSchedule({ start }) {
     () => ({ ...(before?.assignments ?? {}), ...(after?.assignments ?? {}) }),
     [before, after]
   )
-  const weekly = useMemo(() => Object.fromEntries((usual ?? []).map((u) => [u.id, u.weekly ?? {}])), [usual])
+  const usualOf = useMemo(() => Object.fromEntries((usual ?? []).map((u) => [u.id, u])), [usual])
+  const weekly = useMemo(() => {
+    const monthlyOf = Object.fromEntries((monthly ?? []).map((m) => [m.staffId, m]))
+    return Object.fromEntries((staff ?? []).map((p) => [p.id, shiftsFor(p, usualOf[p.id], monthlyOf[p.id])]))
+  }, [staff, usualOf, monthly])
   const offDates = useMemo(
     () => Object.fromEntries((monthly ?? []).map((m) => [m.staffId, m.offDates ?? []])),
     [monthly]
@@ -123,6 +127,11 @@ export default function ManageSchedule({ start }) {
 
   const active = (staff ?? []).filter((p) => p.active !== false)
   const unconfirmed = active.filter((p) => !(p.id in offDates))
+  const hasShifts = (p) => !usualOf[p.id]?.varies && Object.values(usualOf[p.id]?.weekly ?? {}).some((shifts) => shifts.length)
+  const waiting = [
+    { people: unconfirmed.filter((p) => !hasShifts(p)), text: (n) => `No availability yet for ${n}. A draft gives them only guaranteed shifts` },
+    { people: unconfirmed.filter(hasShifts), text: (n) => `Using the usual week for ${n} who haven't confirmed` },
+  ].filter((group) => group.people.length)
   const changed = Boolean(schedule && published && !sameAssignments(month, schedule.assignments, published.assignments))
 
   const createDraft = () => {
@@ -304,12 +313,12 @@ export default function ManageSchedule({ start }) {
             ) : (
               <div className="text-sm text-gray-600">
                 <p>{active.length - unconfirmed.length} of {active.length} confirmed for {formatMonth(month)}.</p>
-                {unconfirmed.length > 0 && (
-                  <details>
-                    <summary className="cursor-pointer py-1">Using the usual week for {unconfirmed.length} who haven&apos;t confirmed</summary>
-                    <p className="max-h-32 overflow-y-auto">{unconfirmed.map((p) => p.name).sort().join(', ')}</p>
+                {waiting.map(({ people, text }) => (
+                  <details key={text(0)}>
+                    <summary className="cursor-pointer py-1">{text(people.length)}</summary>
+                    <p className="max-h-32 overflow-y-auto">{people.map((p) => p.name).sort().join(', ')}</p>
                   </details>
-                )}
+                ))}
               </div>
             )}
             <div className="flex flex-wrap gap-2 mt-4">

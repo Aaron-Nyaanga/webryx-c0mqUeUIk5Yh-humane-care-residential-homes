@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { generateSchedule } from './generate'
 import { needLabels, openNeeds, rosterOf } from './posted'
 import { candidatesFor } from './suggest'
-import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsOf, weekHours, weekStart } from './rules'
+import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsFor, shiftsOf, weekHours, weekStart } from './rules'
 
 const MONTH = '2027-02'
 const always = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, SHIFT_IDS]))
@@ -94,6 +94,49 @@ describe('generateSchedule', () => {
       expect(isAvailable(staff[11], date, shift, input.weekly, {})).toBe(true)
       expect(weekHours(assignments, 'p', date)).toBeLessThanOrEqual(16)
     }
+  })
+
+  it('schedules people whose weeks vary only on the dates they picked', () => {
+    const staff = [...team(5, 6), { id: 'p', name: 'Part', job: 'dsp', employment: 'part', maxHours: 24 }]
+    const dates = { '2027-02-02': ['s1'], '2027-02-11': ['s3'], '2027-02-13': ['s1', 's2'] }
+    const usual = { weekly: always, varies: true }
+    const mine = (monthly) => shiftsOf(run(staff, { weekly: { ...free(staff), p: shiftsFor({}, usual, monthly) } }).assignments, 'p')
+    const picked = mine({ month: MONTH, offDates: [], dates })
+    expect(picked.length).toBeGreaterThan(0)
+    for (const { date, shift } of picked) expect(dates[date]).toContain(shift)
+    expect(mine(undefined)).toEqual([]) // The old usual week must not be used
+  })
+
+  it('gives a guaranteed shift first when they picked it, and never when they picked something else', () => {
+    const staff = [...team(5, 8), { id: 'z', name: 'Zed', job: 'dsp', employment: 'part', maxHours: 24, guaranteed: { 1: ['s3'] } }]
+    const draft = (monthly) => run(staff, { weekly: { ...free(staff), z: shiftsFor(staff.at(-1), { varies: true }, monthly) } }).assignments
+    const picked = draft({ month: MONTH, dates: { '2027-02-01': ['s1', 's3'], '2027-02-08': ['s1'] } })
+    expect(picked['2027-02-01'].s3).toContain('z')
+    expect(picked['2027-02-08'].s3).not.toContain('z')
+    expect(picked['2027-02-15'].s3).not.toContain('z') // Left blank
+    expect(draft(undefined)['2027-02-15'].s3).toContain('z') // Nothing sent yet
+  })
+
+  it('works out which shifts count', () => {
+    const weekly = { 1: ['s1'] }
+    const person = { guaranteed: { 1: ['s3'], 3: ['s2'] } }
+    const on = (usual, monthly) => Object.fromEntries(Object.entries(shiftsFor(person, usual, monthly)).filter(([, list]) => list.length))
+    expect(on({ weekly, varies: false })).toEqual(weekly) // Their own week replaces guaranteed shifts
+    expect(on({ weekly })).toEqual({ 1: ['s1', 's3'], 3: ['s2'] }) // Saved before they could change them
+    expect(on(undefined)).toEqual(person.guaranteed)
+    expect(on({ weekly, varies: true })).toEqual(person.guaranteed) // No dates sent yet
+    expect(on({ weekly, varies: false }, { month: MONTH, dates: {} })).toEqual({})
+    expect(on({ weekly, varies: false }, { offDates: [] })).toEqual(weekly)
+  })
+
+  it('places a guaranteed shift first in a usual week only when it matches', () => {
+    const staff = [...team(5, 8), { id: 'z', name: 'Zed', job: 'dsp', employment: 'part', maxHours: 24, guaranteed: { 1: ['s3'] } }]
+    const nights = (weekly) => {
+      const { assignments } = run(staff, { weekly: { ...free(staff), z: shiftsFor(staff.at(-1), { weekly, varies: false }) } })
+      return ['2027-02-01', '2027-02-08', '2027-02-15', '2027-02-22'].filter((d) => assignments[d].s3.includes('z')).length
+    }
+    expect(nights({ 1: ['s3'] })).toBe(4)
+    expect(nights({ 1: ['s1'] })).toBe(0)
   })
 
   it('gets full-timers to 40 hours using Shift 2', () => {
