@@ -4,12 +4,12 @@ import { httpsCallable } from 'firebase/functions'
 import { appColl, appDoc, appIds, fnName, functions } from '../../firebase/config'
 import { useAuth } from '../../context/AuthContext'
 import { useList } from '../../scheduling/data'
-import { JOBS } from '../../scheduling/rules'
+import { JOBS, SHIFTS, formatDate, formatTimes, usualTimes } from '../../scheduling/rules'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
 import WeekGrid from '../../components/scheduling/WeekGrid'
 import { Notice, buttonClass, cardClass, inputClass, matchesSearch, quietButtonClass } from '../../components/scheduling/ui'
 
-const blank = { name: '', email: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
+const blank = { name: '', email: '', phone: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
 
 function StaffForm({ person, onClose, onSaved }) {
   const [form, setForm] = useState({ ...blank, ...person, maxHours: person.maxHours ?? '' })
@@ -24,9 +24,12 @@ function StaffForm({ person, onClose, onSaved }) {
     if (!form.name.trim()) return setError('Enter a name.')
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.')
     if (maxHours !== null && !(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84, or blank for no limit.')
+    const phone = form.phone.trim()
+    if (phone && phone.replace(/\D/g, '').length < 10) return setError('Enter a phone number with area code, or leave it blank.')
     const record = {
       name: form.name.trim(),
       email,
+      phone,
       job: form.job,
       employment: form.employment,
       maxHours,
@@ -64,6 +67,11 @@ function StaffForm({ person, onClose, onSaved }) {
             disabled={Boolean(person.uid)}
           />
           {person.uid && <span className="text-xs text-gray-500">This is their login, so it can&apos;t be changed here.</span>}
+        </label>
+        <label className="text-sm text-gray-700">
+          Phone (optional)
+          <input type="tel" className={inputClass} value={form.phone} onChange={set('phone')} />
+          <span className="text-xs text-gray-500">Only managers see it, next to people who could cover a shift.</span>
         </label>
         <label className="text-sm text-gray-700">
           Job
@@ -112,6 +120,7 @@ function StaffForm({ person, onClose, onSaved }) {
 export default function ManageStaff() {
   const { resetPassword } = useAuth()
   const staff = useList('staff')
+  const schedules = useList('schedules')
   const [editing, setEditing] = useState(null)
   const [availabilityFor, setAvailabilityFor] = useState(null)
   const [busyId, setBusyId] = useState(null)
@@ -160,6 +169,9 @@ export default function ManageStaff() {
     )
   }
 
+  const callOuts = (schedules ?? [])
+    .flatMap((s) => Object.values(s.callOuts ?? {}))
+    .sort((a, b) => b.date.localeCompare(a.date))
   const sorted = (staff ?? []).filter((p) => matchesSearch(p, search)).sort(
     (a, b) => (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name)
   )
@@ -199,7 +211,9 @@ export default function ManageStaff() {
       {staff?.length > 0 && !sorted.length && <p className="text-sm text-gray-600">Nobody matches that.</p>}
       {sorted.length > 0 && (
         <ul className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
-          {sorted.map((person) => (
+          {sorted.map((person) => {
+            const missed = callOuts.filter((c) => c.staffId === person.id)
+            return (
             <li key={person.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="font-semibold text-gray-800">
@@ -210,8 +224,18 @@ export default function ManageStaff() {
                   {JOBS[person.job]}, {person.employment === 'full' ? 'full-time' : 'part-time'}, {person.maxHours ? `up to ${person.maxHours} hours a week` : 'no set limit'}
                 </p>
                 <p className="text-sm text-gray-500">
-                  {person.email || 'No email'}, {person.hasAccess ? 'can sign in' : 'no login'}
+                  {person.email || 'No email'}, {person.hasAccess ? 'can sign in' : 'no login'}{person.phone && `, ${person.phone}`}
                 </p>
+                {missed.length > 0 && (
+                  <details className="text-sm text-gray-600">
+                    <summary className="cursor-pointer py-1">Called out {missed.length} {missed.length === 1 ? 'time' : 'times'}</summary>
+                    <ul className="max-h-40 overflow-y-auto">
+                      {missed.map((c) => (
+                        <li key={c.date + c.shift}>{formatDate(c.date)}, {c.date.slice(0, 4)}, {SHIFTS[c.shift].name} {formatTimes(c.times ?? usualTimes(c.shift))}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={quietButtonClass} onClick={() => { setNotice(null); setEditing(person) }}>Edit</button>
@@ -229,7 +253,8 @@ export default function ManageStaff() {
                 </button>
               </div>
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
     </div>

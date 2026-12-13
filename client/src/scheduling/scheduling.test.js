@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { generateSchedule } from './generate'
 import { needLabels, openNeeds, rosterOf } from './posted'
 import { candidatesFor } from './suggest'
-import { SHIFTS, SHIFT_IDS, addDays, assignedTo, datesIn, findProblems, isAvailable, openSpots, shiftsOf, weekHours, weekStart } from './rules'
+import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsOf, weekHours, weekStart } from './rules'
 
 const MONTH = '2027-02'
 const always = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, SHIFT_IDS]))
@@ -182,7 +182,14 @@ describe('posted schedule', () => {
   })
   it('counts each open spot once and says who it needs', () => {
     const people = { n: { job: 'nurse' }, d: { job: 'dsp' } }
-    const on = (s1, s2, s3) => openNeeds({ people, assignments: { x: { s1: [...s1], s2: [...s2], s3: [...s3] } } }, 'x')
+    const DAY = '2027-02-01'
+    // One id per person, so "dd" is two different people
+    const on = (...shifts) => {
+      const ids = shifts.map((s, i) => [...s].map((job, k) => `${job}${i}${k}`))
+      const everyone = Object.fromEntries(ids.flat().map((id) => [id, people[id[0]]]))
+      const needs = openNeeds({ people: everyone, assignments: { [DAY]: { s1: ids[0], s2: ids[1], s3: ids[2] } } }, DAY)
+      return Object.fromEntries(Object.entries(needs).map(([s, gaps]) => [s, gaps.map((g) => g.job)]))
+    }
     expect(on('nd', 'd', 'ndd')).toEqual({ s1: [], s2: [], s3: [] })
     expect(on('ndd', '', 'nddd')).toEqual({ s1: [], s2: [], s3: [] })
     expect(on('', '', '')).toEqual({ s1: ['nurse', 'dsp'], s2: ['dsp'], s3: ['nurse', 'dsp', 'dsp'] })
@@ -191,7 +198,59 @@ describe('posted schedule', () => {
     expect(on('n', 'd', 'nd')).toEqual({ s1: ['dsp'], s2: [], s3: ['dsp'] })
     expect(on('d', 'n', 'ndd').s1).toEqual(['nurse'])
     expect(on('dd', '', 'ndd').s2).toEqual(['nurse'])
-    expect(needLabels(['nurse', 'dsp', 'dsp'])).toEqual(['Nurse needed', '2 DSPs needed'])
+    expect(needLabels([{ job: 'dsp' }, { job: 'nurse' }, { job: 'dsp' }])).toEqual(['Nurse needed', '2 DSPs needed'])
+  })
+})
+
+describe('custom times', () => {
+  const FRI = '2027-02-05'
+  const SAT = '2027-02-06'
+  const staff = [
+    { id: 'n', name: 'Nia', job: 'nurse' }, { id: 'n2', name: 'Ned', job: 'nurse' },
+    ...['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, job: 'dsp' })),
+  ]
+  const people = Object.fromEntries(staff.map((p) => [p.id, p]))
+  const weekly = Object.fromEntries(staff.map((p) => [p.id, always]))
+  const late = { s3: { b: { from: 24, to: 33 } } } // 12am to 9am
+  const night = (ids, times) => ({ [FRI]: { s1: ['n2', 'c'], s2: ['d'], s3: ids, times } })
+  const messages = (assignments) => findProblems({ month: MONTH, staff, weekly, offDates: {}, assignments })
+    .filter((p) => p.date === FRI && p.message.startsWith('Night')).map((p) => p.message)
+
+  it('reads clock hours for a shift', () => {
+    expect(pickTimes('s3', 0, 9)).toEqual({ from: 24, to: 33 })
+    expect(pickTimes('s3', 21, 2.5)).toEqual({ from: 21, to: 26.5 })
+    expect(pickTimes('s1', 7, 15)).toEqual({ from: 7, to: 15 })
+    expect(pickTimes('s3', 13, 17).error).toMatch(/outside Shift 3/)
+    expect(pickTimes('s1', 9, 9).error).toBeTruthy()
+    expect([formatTimes({ from: 24, to: 33 }), formatHour(12), formatHour(26.5)]).toEqual(['12am–9am', '12pm', '2:30am'])
+    expect([startDate(FRI, { from: 24 }), startDate(FRI, { from: 21 })]).toEqual([SAT, FRI])
+  })
+  it('counts the real hours and rest', () => {
+    const a = night(['n', 'a', 'b'], late)
+    expect([weekHours(a, 'b', FRI), weekHours(a, 'a', FRI)]).toEqual([9, 12])
+    // Off at 9am either way, so a 5pm shift that day is too soon; leaving at 2am is fine
+    expect(breaksRest(a, 'b', SAT, 's2')).toBe(true)
+    expect(breaksRest(night(['b'], { s3: { b: { from: 21, to: 26 } } }), 'b', SAT, 's2')).toBe(false)
+  })
+  it('warns about only the hours nobody covers', () => {
+    expect(messages(night(['n', 'a', 'b']))).toEqual([])
+    expect(messages(night(['n', 'a', 'b'], late))).toEqual(['Night: needs 1 more person 9pm–12am'])
+    expect(messages(night(['a', 'c', 'n'], { s3: { n: { from: 24, to: 33 } } }))).toEqual(['Night: needs a nurse 9pm–12am'])
+    // Someone else taking the first hours closes the gap, without counting as one too many
+    expect(messages(night(['n', 'a', 'b', 'c'], { s3: { ...late.s3, c: { from: 21, to: 24 } } })).filter((m) => /needs|more/.test(m))).toEqual([])
+  })
+  it('offers the open hours to staff and suggests people for them', () => {
+    const a = night(['n', 'a', 'b'], late)
+    expect(openSpots(MONTH, a).find((s) => s.date === FRI)).toEqual({ date: FRI, shift: 's3', from: 21, to: 24, partial: true })
+    expect(needLabels(openNeeds({ people, assignments: a }, FRI).s3)).toEqual(['DSP needed 9pm–12am'])
+    const { gap, best, others } = candidatesFor({ assignments: { [FRI]: { s1: [], s2: [], s3: ['n', 'a', 'b'], times: late } }, staff, weekly, offDates: {}, callOuts: [{ staffId: 'c', date: FRI }] }, FRI, 's3')
+    expect(gap).toMatchObject({ from: 21, to: 24, job: 'dsp' })
+    expect(best.map((x) => x.person.id)).toContain('d')
+    expect(others.find((x) => x.person.id === 'c').reasons).toEqual(['called out that day'])
+  })
+  it('counts someone who stays late toward the next shift', () => {
+    const a = { [FRI]: { s1: ['n2', 'c'], s2: ['d'], s3: ['n', 'a', 'b'], times: { s3: late.s3, s2: { d: { from: 17, to: 24 } } } } }
+    expect(messages(a)).toEqual([])
   })
 })
 
@@ -206,7 +265,10 @@ describe('dates and open spots', () => {
     const full = Object.fromEntries(datesIn(MONTH).map((d) => [d, { s1: ['a', 'b'], s2: ['c'], s3: ['d', 'e', 'f'] }]))
     expect(openSpots(MONTH, full)).toEqual([])
     full['2027-02-05'] = { s1: ['a', 'b'], s2: [], s3: ['d', 'e'] }
-    expect(openSpots(MONTH, full)).toEqual([{ date: '2027-02-05', shift: 's2' }, { date: '2027-02-05', shift: 's3' }])
+    expect(openSpots(MONTH, full)).toEqual([
+      { date: '2027-02-05', shift: 's2', from: 17, to: 21, partial: false },
+      { date: '2027-02-05', shift: 's3', from: 21, to: 33, partial: false },
+    ])
     expect(assignedTo(full, '2030-01-01', 's1')).toEqual([])
     expect(SHIFTS.s2.hours).toBe(4)
   })

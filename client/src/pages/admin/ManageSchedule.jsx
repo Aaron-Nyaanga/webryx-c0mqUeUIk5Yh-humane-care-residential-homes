@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  FieldPath, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc,
+  FieldPath, deleteField, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
 import { appDoc, db } from '../../firebase/config'
 import { useList, useRecord } from '../../scheduling/data'
@@ -9,7 +9,7 @@ import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
 import { reasonsAgainst } from '../../scheduling/suggest'
 import {
   HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
-  findProblems, formatDate, formatMonth, openSpots, scheduleId,
+  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, usualTimes,
 } from '../../scheduling/rules'
 import HoursTable from '../../components/scheduling/HoursTable'
 import DayPanel from '../../components/scheduling/DayPanel'
@@ -31,12 +31,24 @@ const PROBLEM_NAMES = {
 
 /** Names travel with the posted copy, because staff can't read each other's records. */
 const peopleIn = (assignments, staff) => {
-  const used = new Set(Object.values(assignments).flatMap((day) => Object.values(day).flat()))
+  const used = new Set(Object.values(assignments).flatMap((day) => SHIFT_IDS.flatMap((s) => day[s] ?? [])))
   return Object.fromEntries(staff.filter((p) => used.has(p.id)).map((p) => [p.id, { name: p.name, job: p.job }]))
 }
-const sameAssignments = (month, a, b) =>
-  datesIn(month).every((d) =>
-    SHIFT_IDS.every((s) => [...assignedTo(a, d, s)].sort().join() === [...assignedTo(b, d, s)].sort().join()))
+const sameAssignments = (month, a, b) => {
+  const describe = (all, d, s) =>
+    assignedTo(all, d, s).map((id) => {
+      const own = customTimes(all, d, s, id)
+      return own ? `${id} ${own.from}-${own.to}` : id
+    }).sort().join()
+  return datesIn(month).every((d) => SHIFT_IDS.every((s) => describe(a, d, s) === describe(b, d, s)))
+}
+
+const withoutKey = (object, key) => Object.fromEntries(Object.entries(object ?? {}).filter(([k]) => k !== key))
+/** Update arguments that replace one shift's people, and hours for anyone working different ones. */
+const shiftUpdate = (date, shift, ids, times) => [
+  new FieldPath('assignments', date, shift), ids,
+  new FieldPath('assignments', date, 'times', shift), Object.fromEntries(Object.entries(times ?? {}).filter(([id]) => ids.includes(id))),
+]
 
 const WEEKLY = ['overtime', 'limit'] // Problems about a person's week, not one day
 
@@ -79,6 +91,7 @@ export default function ManageSchedule() {
     () => Object.fromEntries((monthly ?? []).map((m) => [m.staffId, m.offDates ?? []])),
     [monthly]
   )
+  const callOuts = useMemo(() => Object.values(schedule?.callOuts ?? {}), [schedule])
   const assignments = useMemo(() => ({ ...existing, ...(schedule?.assignments ?? {}) }), [existing, schedule])
   const problems = useMemo(
     () => (ready && schedule ? findProblems({ month, assignments, staff, weekly, offDates }) : []),
@@ -110,24 +123,28 @@ export default function ManageSchedule() {
   const changed = Boolean(schedule && published && !sameAssignments(month, schedule.assignments, published.assignments))
 
   const createDraft = () => {
+    // A new draft keeps the call-out history and doesn't book those people that day
+    const away = { ...offDates }
+    for (const c of callOuts) away[c.staffId] = [...(away[c.staffId] ?? []), c.date]
     if (schedule && !window.confirm(`Replace the ${formatMonth(month)} draft? Changes you made by hand will be lost.`)) return
     act(
       () =>
         setDoc(appDoc('schedules', scheduleId(month)), {
           homeId: HOME_ID,
           month,
-          assignments: generateSchedule({ month, staff, weekly, offDates, existing }),
+          assignments: generateSchedule({ month, staff, weekly, offDates: away, existing }),
+          callOuts: schedule?.callOuts ?? {},
           updatedAt: serverTimestamp(),
         }),
       'Draft created. Staff can\'t see it until you approve it.'
     )
   }
-  const setCell = (date, shift, ids) => {
+  const setCell = (date, shift, ids, times) => {
     setReviewed(false)
     act(() =>
       updateDoc(
         appDoc('schedules', scheduleId(month)),
-        new FieldPath('assignments', date, shift), ids,
+        ...shiftUpdate(date, shift, ids, times),
         'updatedAt', serverTimestamp()
       ))
   }
@@ -146,7 +163,56 @@ export default function ManageSchedule() {
       setReviewed(false)
     }, `${formatMonth(month)} is posted. Staff can see it when they sign in.`)
 
-  const decide = (request, accept) =>
+  // Changes the draft and the posted copy together, so staff see it at once
+  const changeBoth = (change) =>
+    runTransaction(db, async (tx) => {
+      const draftRef = appDoc('schedules', scheduleId(month))
+      const postedRef = appDoc('published', scheduleId(month))
+      const draft = (await tx.get(draftRef)).data()
+      const posted = (await tx.get(postedRef)).data()
+      change({ tx, draftRef, postedRef, draft, posted })
+    })
+  const nameOf = (id) => staff.find((p) => p.id === id)?.name ?? 'This person'
+
+  const callOut = (date, shift, staffId) => {
+    if (!window.confirm(`${nameOf(staffId)} called out of ${SHIFTS[shift].name} on ${formatDate(date)}? Staff will see the open spot right away.`)) return
+    setReviewed(false)
+    act(() => changeBoth(({ tx, draftRef, postedRef, draft, posted }) => {
+      const remove = (all) => shiftUpdate(
+        date, shift, assignedTo(all, date, shift).filter((id) => id !== staffId), all[date]?.times?.[shift]
+      )
+      const own = customTimes(posted.assignments, date, shift, staffId) ?? null
+      tx.update(
+        draftRef, ...remove(draft.assignments),
+        new FieldPath('callOuts', `${date}_${shift}_${staffId}`), { date, shift, staffId, times: own, recordedAt: new Date().toISOString() },
+        'updatedAt', serverTimestamp()
+      )
+      tx.update(postedRef, ...remove(posted.assignments), 'publishedAt', serverTimestamp())
+    }), `${nameOf(staffId)} is off that shift. The open spot is on the posted schedule.`)
+  }
+  const undoCallOut = ({ date, shift, staffId, times: own }) => {
+    setReviewed(false)
+    act(() => changeBoth(({ tx, draftRef, postedRef, draft, posted }) => {
+      const restore = (all) => shiftUpdate(
+        date, shift, [...assignedTo(all, date, shift).filter((id) => id !== staffId), staffId],
+        { ...withoutKey(all[date]?.times?.[shift], staffId), ...(own ? { [staffId]: own } : {}) }
+      )
+      const person = staff.find((p) => p.id === staffId)
+      tx.update(
+        draftRef, ...restore(draft.assignments),
+        new FieldPath('callOuts', `${date}_${shift}_${staffId}`), deleteField(), 'updatedAt', serverTimestamp()
+      )
+      tx.update(
+        postedRef, ...restore(posted.assignments),
+        new FieldPath('people', staffId), { name: person.name, job: person.job }, 'publishedAt', serverTimestamp()
+      )
+    }), `${nameOf(staffId)} is back on that shift. If someone was covering, remove them and post the change.`)
+  }
+
+  const spotFor = (all, { date, shift }) => openSpots(month, all).find((s) => s.date === date && s.shift === shift)
+  const decide = (request, accept) => {
+    const offered = accept && spotFor(published.assignments, request)
+    if (offered?.partial && !window.confirm(`This spot is only ${formatTimes(offered)}. Approve ${nameOf(request.staffId)} for those hours?`)) return
     act(async () => {
       const requestRef = appDoc('shiftRequests', request.id)
       const draftRef = appDoc('schedules', scheduleId(month))
@@ -156,16 +222,22 @@ export default function ManageSchedule() {
           const draft = (await tx.get(draftRef)).data()
           const posted = (await tx.get(postedRef)).data()
           const { date, shift, staffId } = request
-          const isOpen = (a) => openSpots(month, a).some((s) => s.date === date && s.shift === shift)
-          if (!isOpen(draft.assignments) || !isOpen(posted.assignments)) {
-            throw Object.assign(new Error('Spot taken'), { userMessage: 'That spot is already filled.' })
+          const spots = [draft, posted].map((d) => spotFor(d.assignments, request))
+          // The hours must still be the ones just approved
+          if (!offered || spots.some((s) => s?.from !== offered.from || s?.to !== offered.to)) {
+            throw Object.assign(new Error('Spot changed'), {
+              userMessage: 'That spot was filled or its hours changed. Check the day, post any changes, then try again.',
+            })
           }
-          const path = new FieldPath('assignments', date, shift)
+          const fill = (all) => shiftUpdate(
+            date, shift, [...assignedTo(all, date, shift), staffId],
+            { ...all[date]?.times?.[shift], ...(offered.partial ? { [staffId]: { from: offered.from, to: offered.to } } : {}) }
+          )
           const person = staff.find((p) => p.id === staffId)
-          tx.update(draftRef, path, [...assignedTo(draft.assignments, date, shift), staffId], 'updatedAt', serverTimestamp())
+          tx.update(draftRef, ...fill(draft.assignments), 'updatedAt', serverTimestamp())
           tx.update(
             postedRef,
-            path, [...assignedTo(posted.assignments, date, shift), staffId],
+            ...fill(posted.assignments),
             new FieldPath('people', staffId), { name: person.name, job: person.job },
             'publishedAt', serverTimestamp()
           )
@@ -173,8 +245,9 @@ export default function ManageSchedule() {
         tx.update(requestRef, { status: accept ? 'approved' : 'declined', decidedAt: serverTimestamp() })
       })
     }, accept ? 'Request approved and the posted schedule is updated.' : 'Request declined.')
+  }
 
-  const context = { assignments, staff: staff ?? [], weekly, offDates }
+  const context = { assignments, staff: staff ?? [], weekly, offDates, callOuts }
   const counts = Object.entries(PROBLEM_NAMES)
     .map(([type, name]) => ({ type, name, items: problems.filter((p) => p.type === type) }))
     .filter((group) => group.items.length)
@@ -242,11 +315,12 @@ export default function ManageSchedule() {
                 {pending.map((r) => {
                   const person = staff.find((p) => p.id === r.staffId)
                   if (!person) return null
-                  const reasons = reasonsAgainst(context, person, r.date, r.shift).filter((x) => x !== 'not available')
+                  const hours = spotFor(published.assignments, r) ?? usualTimes(r.shift)
+                  const reasons = reasonsAgainst(context, person, r.date, r.shift, hours).filter((x) => x !== 'not available')
                   return (
                     <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                       <span className="text-gray-800">
-                        <strong>{person.name}</strong> ({JOBS[person.job]}), {formatDate(r.date)}, {SHIFTS[r.shift].name} {SHIFTS[r.shift].time}
+                        <strong>{person.name}</strong> ({JOBS[person.job]}), {formatDate(r.date)}, {SHIFTS[r.shift].name} {formatTimes(hours)}
                         {reasons.length > 0 && <span className="block text-red-700">Check first: {reasons.join(', ')}</span>}
                       </span>
                       <span className="flex gap-2">
@@ -326,7 +400,11 @@ export default function ManageSchedule() {
                   date={selected}
                   context={context}
                   problems={teamIds.flatMap((team) => problemsFor(selected, team))}
-                  onChange={(shift, ids) => setCell(selected, shift, ids)}
+                  busy={busy}
+                  onChange={(shift, ids, times) => setCell(selected, shift, ids, times)}
+                  canCallOut={(shift, id) => Boolean(published) && assignedTo(published.assignments, selected, shift).includes(id)}
+                  onCallOut={(shift, id) => callOut(selected, shift, id)}
+                  onUndoCallOut={undoCallOut}
                 />
               </div>
               <HoursTable month={month} staff={staff} monthAssignments={schedule.assignments} assignments={assignments} />

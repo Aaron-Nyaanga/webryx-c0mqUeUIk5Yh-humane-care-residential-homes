@@ -1,5 +1,5 @@
 // Helpers for showing a posted schedule: short names, row order and open spots.
-import { JOBS, SHIFTS, SHIFT_IDS, TEAM_SIZE, assignedTo, shiftsOf } from './rules'
+import { JOBS, SHIFTS, SHIFT_IDS, assignedTo, formatHour, formatTimes, hoursFor, openGaps, shiftsOf } from './rules'
 
 /** How each shift looks in the by-person view and the image. Letters, so it never relies on color alone. */
 export const SHIFT_STYLE = {
@@ -22,36 +22,36 @@ export function rosterOf({ people, assignments }) {
     .sort((a, b) => hoursOf(assignments, b.id) - hoursOf(assignments, a.id) || a.name.localeCompare(b.name))
 }
 
-/**
- * Who each open spot needs, by shift: { s1: ['nurse', 'dsp'], s2: [], s3: ['dsp'] }. Each gap is counted once.
- * The nurse belongs on the long shift; if that one is full without a nurse, the open Shift 2 spot needs one.
- */
+/** What is still open on one day, by shift: { s1: [gap], s2: [], s3: [gap, gap] }. See openGaps. */
 export function openNeeds({ people, assignments }, date) {
-  const on = (shift) => assignedTo(assignments, date, shift)
-  const hasNurse = (ids) => ids.some((id) => people?.[id]?.job === 'nurse')
-  const spots = (count, nurse) => Array.from({ length: count }, (_, i) => (nurse && i === 0 ? 'nurse' : 'dsp'))
-  const day = Math.max(0, TEAM_SIZE - on('s1').length - on('s2').length)
-  const s1 = Math.min(day, Math.max(0, 2 - on('s1').length))
-  return {
-    s1: spots(s1, !hasNurse(on('s1'))),
-    s2: spots(day - s1, !s1 && !hasNurse([...on('s1'), ...on('s2')])),
-    s3: spots(Math.max(0, TEAM_SIZE - on('s3').length), !hasNurse(on('s3'))),
-  }
+  const gaps = openGaps(assignments, date, (id) => people?.[id]?.job)
+  return Object.fromEntries(SHIFT_IDS.map((shift) => [shift, gaps.filter((gap) => gap.shift === shift)]))
 }
 
-/** "Nurse needed", "2 DSPs needed": one label per job. */
-export const needLabels = (needs) =>
-  Object.keys(JOBS).flatMap((job) => {
-    const n = needs.filter((need) => need === job).length
-    return n ? [n > 1 ? `${n} ${JOBS[job]}s needed` : `${JOBS[job]} needed`] : []
+/** "Nurse needed", "2 DSPs needed", "DSP needed 9pm–12am": one label per job and time. */
+export function needLabels(gaps) {
+  const counts = new Map()
+  for (const job of Object.keys(JOBS)) {
+    for (const gap of gaps.filter((g) => g.job === job)) {
+      const key = `${job}/${gap.partial ? ` ${formatTimes(gap)}` : ''}`
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+  }
+  return [...counts].map(([key, n]) => {
+    const [job, when] = key.split('/')
+    return `${n > 1 ? `${n} ${JOBS[job]}s` : JOBS[job]} needed${when}`
   })
+}
 
 /** Open spots for one job across a whole day. */
 export const needCount = (published, date, job) =>
-  Object.values(openNeeds(published, date)).flat().filter((need) => need === job).length
+  Object.values(openNeeds(published, date)).flat().filter((gap) => gap.job === job).length
 
 export const hoursOf = (assignments, id) =>
-  shiftsOf(assignments, id).reduce((sum, s) => sum + SHIFTS[s.shift].hours, 0)
+  shiftsOf(assignments, id).reduce((sum, s) => sum + hoursFor(assignments, s.date, s.shift, id), 0)
+
+/** "12a", "2:30a": hours small enough for a calendar box. */
+export const shortHour = (hour) => formatHour(hour).slice(0, -1)
 
 export const shiftOn = (assignments, date, id) =>
   SHIFT_IDS.filter((s) => assignedTo(assignments, date, s).includes(id))

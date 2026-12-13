@@ -1,23 +1,29 @@
 import { useState } from 'react'
 import {
-  DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, datesIn, formatDate, shiftsOf, weekStart, weekday,
+  DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, customTimes, datesIn, formatDate, formatTimes, shiftsOf,
+  startDate, timesFor, weekStart, weekday,
 } from '../../scheduling/rules'
-import { SHIFT_STYLE, hoursOf, needCount, needLabels, openNeeds, rosterOf, shiftOn } from '../../scheduling/posted'
+import { SHIFT_STYLE, hoursOf, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from '../../scheduling/posted'
 import { downloadSchedule, printSchedule } from '../../scheduling/image'
 import { Notice, cardClass, inputClass, matchesSearch, quietButtonClass } from './ui'
 
 const VIEWS = { person: 'By person', day: 'By day' }
 
-function ShiftBadge({ shift }) {
+/** The shift's letter, with the actual start and end below it when someone's hours are different. */
+function ShiftBadge({ shift, times }) {
   const { letter, name, time, background, color } = SHIFT_STYLE[shift]
+  const hours = times ? formatTimes(times) : time
   return (
     <span
-      title={`${name}, ${time}`}
+      title={`${name}, ${hours}`}
       style={{ background, color }}
-      className="relative flex items-center justify-center h-7 min-w-6 rounded font-bold text-xs"
+      className="relative flex flex-col items-center justify-center min-h-7 min-w-6 rounded font-bold text-xs"
     >
       <span aria-hidden="true">{letter}</span>
-      <span className="sr-only">{name}</span>
+      {times && (
+        <span aria-hidden="true" className="text-[10px] leading-[11px] font-semibold text-center pb-0.5">{shortHour(times.from)}<br />{shortHour(times.to)}</span>
+      )}
+      <span className="sr-only">{name}{times && `, ${hours}`}</span>
     </span>
   )
 }
@@ -65,7 +71,7 @@ function ByPerson({ dates, week, people, published, staffId, today }) {
                 </th>
                 {dates.map((date) => (
                   <td key={date} className={`px-0.5 py-1 border-b border-gray-100 ${tint(date)} ${hide(date)}`}>
-                    {shiftOn(published.assignments, date, person.id).map((s) => <ShiftBadge key={s} shift={s} />)}
+                    {shiftOn(published.assignments, date, person.id).map((s) => <ShiftBadge key={s} shift={s} times={customTimes(published.assignments, date, s, person.id)} />)}
                   </td>
                 ))}
               </tr>
@@ -118,10 +124,11 @@ function ByDay({ dates, week, people, published, staffId, today, search }) {
                   <p className="text-[11px] text-gray-500">{SHIFT_STYLE[s].name}, {SHIFTS[s].time}</p>
                   {assignedTo(published.assignments, date, s).map((id) => {
                     const person = byId[id]
+                    const own = customTimes(published.assignments, date, s, id)
                     const marked = id === staffId || (search && person && matchesSearch(person, search))
                     return (
                       <p key={id} className={`rounded px-1 -mx-1 ${marked ? 'bg-[#387A74] text-white font-semibold' : 'text-gray-800'}`}>
-                        {person ? `${person.short} (${JOBS[person.job]})` : 'Unknown'}
+                        {person ? `${person.short} (${JOBS[person.job]})` : 'Unknown'}{own && <strong className="block">{formatTimes(own)}</strong>}
                       </p>
                     )
                   })}
@@ -147,8 +154,12 @@ export default function PostedSchedule({ month, published, staffId, today }) {
   // Your own row first, so you never have to look for it
   const people = [...roster].sort((a, b) => (b.id === staffId) - (a.id === staffId))
   const found = people.filter((p) => matchesSearch(p, search))
-  const mine = staffId ? shiftsOf(published.assignments, staffId).filter((s) => s.date.startsWith(month)) : []
-  const nextShift = mine.find((s) => s.date >= today)
+  // Listed by the day they arrive, which is the next one for hours starting after midnight
+  const mine = (staffId ? shiftsOf(published.assignments, staffId).filter((s) => s.date.startsWith(month)) : []).map((s) => {
+    const times = timesFor(published.assignments, s.date, s.shift, staffId)
+    return { ...s, times, starts: startDate(s.date, times) }
+  })
+  const nextShift = mine.find((s) => s.starts >= today)
   const postedAt = published.publishedAt?.toDate?.()
 
   const moveWeek = (days) => {
@@ -171,17 +182,17 @@ export default function PostedSchedule({ month, published, staffId, today }) {
         <section className={`${cardClass} mb-5`}>
           <h3 className="font-semibold text-gray-800">
             {nextShift
-              ? `Your next shift: ${formatDate(nextShift.date)}, ${SHIFTS[nextShift.shift].time}`
+              ? `Your next shift: ${formatDate(nextShift.starts)}, ${formatTimes(nextShift.times)}`
               : mine.length ? 'You have no more shifts this month.' : 'You have no shifts this month.'}
           </h3>
           {mine.length > 0 && (
             <details className="text-sm mt-1">
               <summary className="cursor-pointer text-gray-600 py-1">All my shifts ({mine.length}, {hoursOf(published.assignments, staffId)} hours)</summary>
               <ul className="text-gray-800 grid sm:grid-cols-2 gap-x-8 mt-1">
-                {mine.map(({ date, shift }) => (
+                {mine.map(({ date, shift, times, starts }) => (
                   <li key={date + shift} className="flex justify-between border-b border-gray-100 py-2">
-                    <strong>{formatDate(date)}</strong>
-                    <span>{SHIFT_STYLE[shift].name}, {SHIFTS[shift].time}</span>
+                    <strong>{formatDate(starts)}</strong>
+                    <span>{SHIFT_STYLE[shift].name}, {formatTimes(times)}</span>
                   </li>
                 ))}
               </ul>
@@ -243,7 +254,7 @@ export default function PostedSchedule({ month, published, staffId, today }) {
       ) : (
         <ByDay dates={dates} week={week} people={people} published={published} staffId={staffId} today={today} search={search.trim()} />
       )}
-      <p className="text-xs text-gray-500 mt-2">Night shifts are listed on the day they start.</p>
+      <p className="text-xs text-gray-500 mt-2">Night shifts are listed on the day they start, even for someone who comes in after midnight. Times in a box mean different hours than usual.</p>
     </div>
   )
 }

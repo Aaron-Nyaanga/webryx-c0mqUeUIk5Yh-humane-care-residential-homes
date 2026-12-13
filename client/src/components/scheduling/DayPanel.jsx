@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import {
-  JOBS, SHIFTS, SHIFT_IDS, TEAM_SIZE, assignedTo, formatDate, maxHoursOf, teamOf,
+  JOBS, SHIFTS, SHIFT_IDS, assignedTo, customTimes, formatDate, formatTimes, maxHoursOf, startDate, timesFor,
 } from '../../scheduling/rules'
 import { candidatesFor } from '../../scheduling/suggest'
+import TimesEditor from './TimesEditor'
 import { cardClass, inputClass, matchesSearch } from './ui'
 
 const SUGGESTIONS = 3
@@ -16,6 +17,7 @@ function Candidate({ candidate, shift, date, onAdd }) {
         <span className={`block text-xs ${reasons.length ? 'text-red-700' : 'text-gray-500'}`}>
           {reasons.length ? reasons.join(', ') : `${hours} of ${maxHoursOf(person)} hours that week`}
         </span>
+        {person.phone && <a className="block text-xs text-[#387A74] underline" href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}>{person.phone}</a>}
       </span>
       <button
         type="button"
@@ -52,8 +54,14 @@ function FindStaff({ label, candidates, shift, date, onAdd }) {
   )
 }
 
-/** One day's team, with suggestions for anything still open. */
-export default function DayPanel({ date, context, problems, onChange }) {
+const linkClass = 'text-xs font-semibold underline py-1 disabled:opacity-60'
+
+/**
+ * One day's team, with suggestions for anything still open.
+ * `onChange(shift, ids, times)` saves a shift; `canCallOut(shift, id)` is true once staff can see that shift.
+ */
+export default function DayPanel({ date, context, problems, busy, onChange, canCallOut, onCallOut, onUndoCallOut }) {
+  const [editing, setEditing] = useState(null)
   const byId = Object.fromEntries(context.staff.map((p) => [p.id, p]))
   return (
     <section className={cardClass} aria-label={`Edit ${formatDate(date)}`}>
@@ -66,12 +74,18 @@ export default function DayPanel({ date, context, problems, onChange }) {
 
       {SHIFT_IDS.map((shift) => {
         const ids = assignedTo(context.assignments, date, shift)
-        const team = teamOf(shift).shifts.flatMap((s) => assignedTo(context.assignments, date, s))
-        const { best, others } = candidatesFor(context, date, shift)
-        // Shift 2 is one person; Shift 1 is two, or three when nobody covers Shift 2
-        const hasRoom = team.length < TEAM_SIZE && (shift !== 's2' || !ids.length)
+        const times = context.assignments[date]?.times?.[shift] ?? {}
+        const { gap, best, others } = candidatesFor(context, date, shift)
+        const callOuts = context.callOuts.filter((c) => c.date === date && c.shift === shift)
         const everyone = [...best, ...others]
-        const add = (person) => onChange(shift, [...ids, person.id])
+        // Someone filling part of a shift gets only those hours
+        const add = ({ id }) =>
+          onChange(shift, [...ids, id], gap?.partial ? { ...times, [id]: { from: gap.from, to: gap.to } } : times)
+        const setTimes = (id, picked) => {
+          const { [id]: _, ...rest } = times
+          onChange(shift, ids, picked ? { ...rest, [id]: picked } : rest)
+          setEditing(null)
+        }
         return (
           <div key={shift} className="border-t border-gray-200 mt-4 pt-3 text-sm" data-shift={shift}>
             <h4 className="font-semibold text-gray-800">
@@ -81,30 +95,55 @@ export default function DayPanel({ date, context, problems, onChange }) {
             <ul className="space-y-1 my-2">
               {ids.map((id) => {
                 const name = byId[id]?.name ?? 'Unknown'
+                const own = timesFor(context.assignments, date, shift, id)
+                const key = `${shift}/${id}`
                 return (
-                  <li
-                    key={id}
-                    className={`flex items-center justify-between rounded-md pl-2 ${
-                      byId[id]?.job === 'nurse' ? 'bg-[#387A74] text-white' : 'bg-gray-100 text-gray-800'
-                    }`}
-                  >
-                    <span>{name}{byId[id] && ` (${JOBS[byId[id].job]})`}</span>
-                    <button
-                      type="button"
-                      className="px-3 py-1.5 text-base leading-none"
-                      aria-label={`Remove ${name} from ${SHIFTS[shift].name} on ${formatDate(date)}`}
-                      onClick={() => onChange(shift, ids.filter((other) => other !== id))}
-                    >
-                      ×
-                    </button>
+                  <li key={id}>
+                    <div className={`rounded-md pl-2 ${byId[id]?.job === 'nurse' ? 'bg-[#387A74] text-white' : 'bg-gray-100 text-gray-800'}`}>
+                      <div className="flex items-center justify-between">
+                        <span>{name}{byId[id] && ` (${JOBS[byId[id].job]})`}</span>
+                        <button
+                          type="button"
+                          className="px-3 py-1.5 text-base leading-none"
+                          aria-label={`Remove ${name} from ${SHIFTS[shift].name} on ${formatDate(date)}`}
+                          onClick={() => onChange(shift, ids.filter((other) => other !== id), times)}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      {customTimes(context.assignments, date, shift, id) && (
+                        <p className="text-xs font-semibold">
+                          {formatTimes(own)}{own.from >= 24 && `, starts ${formatDate(startDate(date, own))}`}
+                        </p>
+                      )}
+                      <div className="flex gap-4">
+                        <button type="button" className={linkClass} aria-label={`Change hours for ${name}`} onClick={() => setEditing(editing === key ? null : key)}>
+                          Change hours
+                        </button>
+                        {canCallOut(shift, id) && (
+                          <button type="button" className={linkClass} disabled={busy} aria-label={`${name} called out`} onClick={() => onCallOut(shift, id)}>
+                            Called out
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {editing === key && (
+                      <TimesEditor name={name} date={date} shift={shift} times={own} onSave={(picked) => setTimes(id, picked)} onClose={() => setEditing(null)} />
+                    )}
                   </li>
                 )
               })}
+              {callOuts.map((c) => (
+                <li key={c.staffId} className="flex items-center justify-between rounded-md border border-dashed border-red-700 text-red-700 px-2 py-1">
+                  <span>{byId[c.staffId]?.name ?? 'Unknown'} called out</span>
+                  <button type="button" className={linkClass} disabled={busy} aria-label={`Undo call-out for ${byId[c.staffId]?.name}`} onClick={() => onUndoCallOut(c)}>Undo</button>
+                </li>
+              ))}
             </ul>
-            {hasRoom && (
+            {gap && (
               <>
                 <p className="text-xs font-semibold text-gray-500 mt-2">
-                  {best.length ? 'Best fits' : 'Nobody fits without breaking a rule'}
+                  {best.length ? 'Best fits' : 'Nobody fits without breaking a rule'}{gap.partial && ` for ${formatTimes(gap)}`}
                 </p>
                 <ul>
                   {best.slice(0, SUGGESTIONS).map((c) => (
@@ -115,7 +154,7 @@ export default function DayPanel({ date, context, problems, onChange }) {
             )}
             {everyone.length > 0 && (
               <FindStaff
-                label={hasRoom ? 'Find someone' : 'Add someone anyway'}
+                label={gap ? 'Find someone' : 'Add someone anyway'}
                 candidates={everyone}
                 shift={shift}
                 date={date}

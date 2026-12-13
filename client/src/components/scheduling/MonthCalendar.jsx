@@ -1,5 +1,5 @@
 import {
-  DAYS, SHIFTS, SHIFT_IDS, TEAMS, addDays, assignedTo, datesIn, formatDate, weekStart, weekday,
+  DAYS, SHIFT_IDS, TEAMS, addDays, assignedTo, datesIn, formatDate, formatTimes, timesFor, weekStart, weekday,
 } from '../../scheduling/rules'
 import { quietButtonClass } from './ui'
 
@@ -67,7 +67,7 @@ export default function MonthCalendar({ month, assignments, selected, onSelect, 
               <span className="space-y-1 block">
                 {personId
                   ? working.map((s) => (
-                      <span key={s} className="block rounded bg-[#387A74] text-white px-1.5 py-0.5 text-xs">{SHIFTS[s].time}</span>
+                      <span key={s} className="block rounded bg-[#387A74] text-white px-1.5 py-0.5 text-xs">{formatTimes(timesFor(assignments, date, s, personId))}</span>
                     ))
                   : teams.map(({ team, problems: list }) => <TeamStatus key={team.id} team={team} problems={list} />)}
               </span>

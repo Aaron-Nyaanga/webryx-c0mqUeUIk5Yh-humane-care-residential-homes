@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import usePageTitle from '../../hooks/usePageTitle'
 import { useList, useRecord } from '../../scheduling/data'
 import {
-  SHIFTS, SHIFT_IDS, assignedTo, currentMonth, formatDate, formatMonth, openSpots, scheduleId,
+  SHIFTS, SHIFT_IDS, assignedTo, currentMonth, formatDate, formatMonth, formatTimes, openSpots, scheduleId, startDate,
 } from '../../scheduling/rules'
 import { needLabels, openNeeds } from '../../scheduling/posted'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
@@ -50,13 +50,13 @@ function OpenShifts({ month, published, staffId }) {
       <Notice notice={notice} />
       {!spots.length && <p className="text-sm text-gray-600">No open shifts right now.</p>}
       <ul className="divide-y divide-gray-100">
-        {spots.map(({ date, shift }) => {
+        {spots.map(({ date, shift, ...hours }) => {
           const id = `${date}_${shift}_${staffId}`
           const request = byId[id]
           const label = `${formatDate(date)}, ${SHIFTS[shift].name}`
           return (
             <li key={id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="text-gray-800"><strong>{formatDate(date)}</strong>, {SHIFTS[shift].name}, {SHIFTS[shift].time}<span className="block text-red-700">{needLabels(openNeeds(published, date)[shift]).join(', ')}</span></span>
+              <span className="text-gray-800"><strong>{formatDate(startDate(date, hours))}</strong>, {SHIFTS[shift].name}, {formatTimes(hours)}<span className="block text-red-700">{needLabels(openNeeds(published, date)[shift]).join(', ')}</span></span>
               <span className="flex items-center gap-3">
                 {request && <span className="text-gray-600">{STATUS[request.status]}</span>}
                 {!request && (

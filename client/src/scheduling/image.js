@@ -1,6 +1,6 @@
 // Draws a posted month as a picture, for downloading or printing. Runs entirely in the browser.
-import { DAYS, JOBS, SHIFT_IDS, assignedTo, datesIn, formatMonth, weekday } from './rules'
-import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftOn } from './posted'
+import { DAYS, JOBS, SHIFT_IDS, assignedTo, customTimes, datesIn, formatMonth, formatTimes, weekday } from './rules'
+import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from './posted'
 
 const INK = '#1F2937'
 const MUTED = '#4B5563'
@@ -41,7 +41,7 @@ function drawHeading({ text }, month, postedAt, height) {
     const posted = postedAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
     text(`Posted ${posted}`, WIDTH - MARGIN, 60, { size: 17, bold: true, align: 'right' })
   }
-  text('Night shifts are listed on the day they start.', MARGIN, height - 28, { size: 14, color: MUTED })
+  text('Night shifts are listed on the day they start, even for someone who comes in after midnight.', MARGIN, height - 28, { size: 14, color: MUTED })
   text('For staff only. Check the website for the latest version.', WIDTH - MARGIN, height - 28, { size: 14, color: MUTED, align: 'right' })
 }
 
@@ -81,7 +81,15 @@ function drawByPerson(canvas, { month, published, postedAt, staffId }) {
     dates.forEach((date, i) => {
       shiftOn(published.assignments, date, person.id).forEach((s) => {
         box(left(i) + 3, y - 13, cell - 6, 26, SHIFT_STYLE[s].background)
-        text(SHIFT_STYLE[s].letter, left(i) + cell / 2, y + 1, { bold: true, color: SHIFT_STYLE[s].color, align: 'center' })
+        const own = customTimes(published.assignments, date, s, person.id)
+        const style = { bold: true, color: SHIFT_STYLE[s].color, align: 'center', max: cell - 8 }
+        if (own) {
+          // Letter on the left, start and end on the right
+          const small = { ...style, size: 10, max: cell - 23 }
+          text(SHIFT_STYLE[s].letter, left(i) + 12, y + 1, style)
+          text(shortHour(own.from), left(i) + (cell + 15) / 2, y - 5, small)
+          text(shortHour(own.to), left(i) + (cell + 15) / 2, y + 7, small)
+        } else text(SHIFT_STYLE[s].letter, left(i) + cell / 2, y + 1, style)
       })
     })
   })
@@ -135,11 +143,12 @@ function drawByDay(canvas, { month, published, postedAt, staffId }) {
         const mine = id === staffId
         const cy = y + 14 + n * line
         if (mine) box(x + 70, cy - 10, width - 78, 20, BRAND)
-        text(`${names[id] ? `${names[id].short} (${JOBS[names[id].job]})` : 'Unknown'}`, x + 75, cy, {
+        const own = customTimes(published.assignments, date, shift, id)
+        text(`${names[id] ? `${names[id].short} (${JOBS[names[id].job]})` : 'Unknown'}${own ? `, ${formatTimes(own)}` : ''}`, x + 75, cy, {
           bold: mine, color: mine ? '#FFFFFF' : INK, max: width - 84,
         })
       })
-      open.forEach((label, n) => text(label, x + 75, y + 14 + (ids.length + n) * line, { bold: true, color: ALERT }))
+      open.forEach((label, n) => text(label, x + 75, y + 14 + (ids.length + n) * line, { bold: true, color: ALERT, max: width - 84 }))
       y += rows * line + 4
     }
   })
