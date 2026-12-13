@@ -9,6 +9,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined)
   // undefined = loading, null = no role assigned, otherwise 'manager' | 'employee'
   const [role, setRole] = useState(undefined)
+  const [staffId, setStaffId] = useState(null) // their staff record, if they're on the schedule
 
   useEffect(() => {
     let unsubscribeRole = () => {}
@@ -23,7 +24,10 @@ export function AuthProvider({ children }) {
       setRole(undefined)
       unsubscribeRole = onSnapshot(
         appDoc('users', firebaseUser.uid),
-        (snapshot) => setRole(snapshot.data()?.role ?? null),
+        (snapshot) => {
+          setStaffId(snapshot.data()?.staffId ?? null)
+          setRole(snapshot.data()?.role ?? null)
+        },
         (err) => {
           console.error('Failed to load user role:', err)
           setRole(null)
@@ -46,7 +50,7 @@ export function AuthProvider({ children }) {
     })
 
   return (
-    <AuthContext.Provider value={{ user, role, login, logout, resetPassword }}>
+    <AuthContext.Provider value={{ user, role, staffId, login, logout, resetPassword }}>
       {children}
     </AuthContext.Provider>
   )

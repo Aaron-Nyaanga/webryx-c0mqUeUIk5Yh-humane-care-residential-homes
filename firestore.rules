@@ -53,6 +53,80 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ─── Staff scheduling ───────────────────────────────────────────────────
+    function account(clientId, appId) {
+      return get(/databases/$(database)/documents/clients/$(clientId)/apps/$(appId)/users/$(request.auth.uid)).data;
+    }
+    function isManager(clientId, appId) {
+      return usesRoles(clientId, appId) && request.auth != null && account(clientId, appId).role == 'manager';
+    }
+    function isStaff(clientId, appId) {
+      return usesRoles(clientId, appId) && request.auth != null
+        && account(clientId, appId).role in ['employee', 'manager'];
+    }
+    // Signed-in staff member (or manager on the schedule) acting on their own record
+    function isSelf(clientId, appId, staffId) {
+      return isStaff(clientId, appId) && account(clientId, appId).get('staffId', '') == staffId;
+    }
+
+    match /clients/{clientId}/apps/{appId}/staff/{staffId} {
+      allow get: if isManager(clientId, appId) || isSelf(clientId, appId, staffId);
+      allow list: if isManager(clientId, appId);
+      // uid and hasAccess are set only by the setStaffAccess function
+      allow create: if isManager(clientId, appId)
+        && !request.resource.data.keys().hasAny(['uid', 'hasAccess']);
+      allow update: if isManager(clientId, appId)
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['uid', 'hasAccess'])
+        && (!('uid' in resource.data) || request.resource.data.email == resource.data.email);
+    }
+
+    // Usual weekly availability
+    match /clients/{clientId}/apps/{appId}/availability/{staffId} {
+      allow list: if isManager(clientId, appId);
+      allow get: if isManager(clientId, appId) || isSelf(clientId, appId, staffId);
+      allow create, update: if (isManager(clientId, appId) || isSelf(clientId, appId, staffId))
+        && request.resource.data.keys().hasOnly(['weekly', 'updatedAt'])
+        && request.resource.data.weekly is map
+        && request.resource.data.weekly.keys().hasOnly(['0', '1', '2', '3', '4', '5', '6']);
+    }
+
+    // Dates off in one month; saving it also confirms the month. ID: YYYY-MM_staffId
+    match /clients/{clientId}/apps/{appId}/monthAvailability/{id} {
+      allow list: if isManager(clientId, appId);
+      allow get: if isManager(clientId, appId) || isSelf(clientId, appId, id[8:id.size()]);
+      allow create, update: if request.resource.data.keys().hasOnly(['month', 'staffId', 'offDates', 'confirmedAt'])
+        && id == request.resource.data.month + '_' + request.resource.data.staffId
+        && request.resource.data.offDates is list
+        && request.resource.data.offDates.size() <= 31
+        && (isManager(clientId, appId)
+          || (isSelf(clientId, appId, request.resource.data.staffId)
+            && !exists(/databases/$(database)/documents/clients/$(clientId)/apps/$(appId)/published/$('home1_' + request.resource.data.month))));
+    }
+
+    // Drafts: managers only. Staff see the approved copy in published.
+    match /clients/{clientId}/apps/{appId}/schedules/{id} {
+      allow read, create, update: if isManager(clientId, appId);
+    }
+    match /clients/{clientId}/apps/{appId}/published/{id} {
+      allow read: if isStaff(clientId, appId);
+      allow create, update: if isManager(clientId, appId);
+    }
+
+    // Requests for open shifts. ID: date_shift_staffId
+    match /clients/{clientId}/apps/{appId}/shiftRequests/{id} {
+      allow read: if isManager(clientId, appId) || isSelf(clientId, appId, resource.data.staffId);
+      allow create: if isSelf(clientId, appId, request.resource.data.staffId)
+        && request.resource.data.keys().hasOnly(['month', 'date', 'shift', 'staffId', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.shift in ['s1', 's2', 's3']
+        && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.month == request.resource.data.date[0:7]
+        && id == request.resource.data.date + '_' + request.resource.data.shift + '_' + request.resource.data.staffId;
+      allow update: if isManager(clientId, appId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt']);
+      allow delete: if isSelf(clientId, appId, resource.data.staffId) && resource.data.status == 'pending';
+    }
+
     // Everything else — deny all
     match /{document=**} {
       allow read, write: if false;

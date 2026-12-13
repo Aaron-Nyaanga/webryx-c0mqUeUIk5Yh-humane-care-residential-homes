@@ -1,0 +1,235 @@
+import { useState } from 'react'
+import { addDoc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { httpsCallable } from 'firebase/functions'
+import { appColl, appDoc, appIds, fnName, functions } from '../../firebase/config'
+import { useAuth } from '../../context/AuthContext'
+import { useList } from '../../scheduling/data'
+import { FULL_TIME_HOURS, JOBS } from '../../scheduling/rules'
+import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
+import WeekGrid from '../../components/scheduling/WeekGrid'
+import { Notice, buttonClass, cardClass, inputClass, quietButtonClass } from '../../components/scheduling/ui'
+
+const blank = { name: '', email: '', job: 'dsp', employment: 'part', maxHours: 24, guaranteed: {}, active: true }
+
+function StaffForm({ person, onClose, onSaved }) {
+  const [form, setForm] = useState({ ...blank, ...person })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const set = (field) => (e) => setForm({ ...form, [field]: e.target.value })
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const maxHours = Number(form.maxHours)
+    const email = form.email.trim().toLowerCase()
+    if (!form.name.trim()) return setError('Enter a name.')
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.')
+    if (!(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84.')
+    const record = {
+      name: form.name.trim(),
+      email,
+      job: form.job,
+      employment: form.employment,
+      maxHours,
+      guaranteed: form.guaranteed,
+      active: form.active,
+      updatedAt: serverTimestamp(),
+    }
+    setBusy(true)
+    try {
+      if (person.id) await updateDoc(appDoc('staff', person.id), record)
+      else await addDoc(appColl('staff'), { ...record, createdAt: serverTimestamp() })
+      onSaved(`${record.name} saved.`)
+    } catch (err) {
+      console.error('Failed to save staff member:', err)
+      setError('That could not be saved. Please try again.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className={`${cardClass} mb-6`}>
+      <h3 className="font-semibold text-gray-800 mb-4">{person.id ? `Edit ${person.name}` : 'Add a staff member'}</h3>
+      <div className="grid sm:grid-cols-2 gap-4 mb-5">
+        <label className="text-sm text-gray-700">
+          Full name
+          <input className={inputClass} value={form.name} onChange={set('name')} />
+        </label>
+        <label className="text-sm text-gray-700">
+          Email
+          <input
+            type="email"
+            className={`${inputClass} disabled:bg-gray-100`}
+            value={form.email}
+            onChange={set('email')}
+            disabled={Boolean(person.uid)}
+          />
+          {person.uid && <span className="text-xs text-gray-500">This is their login, so it can&apos;t be changed here.</span>}
+        </label>
+        <label className="text-sm text-gray-700">
+          Job
+          <select className={inputClass} value={form.job} onChange={set('job')}>
+            {Object.entries(JOBS).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label className="text-sm text-gray-700">
+          Employment
+          <select
+            className={inputClass}
+            value={form.employment}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                employment: e.target.value,
+                maxHours: e.target.value === 'full' ? FULL_TIME_HOURS : form.maxHours,
+              })
+            }
+          >
+            <option value="full">Full-time</option>
+            <option value="part">Part-time</option>
+          </select>
+        </label>
+        <label className="text-sm text-gray-700">
+          Most hours per week
+          <input type="number" min="4" max="84" className={inputClass} value={form.maxHours} onChange={set('maxHours')} />
+          <span className="text-xs text-gray-500">Automatic drafts stay within this and never add overtime.</span>
+        </label>
+        {person.id && (
+          <label className="text-sm text-gray-700 flex items-center gap-2">
+            <input
+              type="checkbox"
+              className="w-5 h-5 accent-[#387A74]"
+              checked={form.active}
+              onChange={(e) => setForm({ ...form, active: e.target.checked })}
+            />
+            Include in new schedules
+          </label>
+        )}
+      </div>
+      <h4 className="text-sm font-semibold text-gray-700">Guaranteed shifts</h4>
+      <p className="text-sm text-gray-500 mb-2">They get these every week, unless they mark the date off.</p>
+      <div className="max-w-xl">
+        <WeekGrid label="Guaranteed shifts" value={form.guaranteed} onChange={(guaranteed) => setForm({ ...form, guaranteed })} />
+      </div>
+      {error && <p role="alert" className="text-sm text-red-700 mt-3">{error}</p>}
+      <div className="flex gap-2 mt-4">
+        <button type="submit" className={buttonClass} disabled={busy}>{busy ? 'Saving...' : 'Save'}</button>
+        <button type="button" className={quietButtonClass} onClick={onClose}>Cancel</button>
+      </div>
+    </form>
+  )
+}
+
+export default function ManageStaff() {
+  const { resetPassword } = useAuth()
+  const staff = useList('staff')
+  const [editing, setEditing] = useState(null)
+  const [availabilityFor, setAvailabilityFor] = useState(null)
+  const [busyId, setBusyId] = useState(null)
+  const [notice, setNotice] = useState(null)
+
+  const setAccess = async (person, enabled) => {
+    if (!enabled && !window.confirm(`Turn off ${person.name}'s login?`)) return
+    setBusyId(person.id)
+    setNotice(null)
+    try {
+      const { data } = await httpsCallable(functions, fnName('setStaffAccess'))({ ...appIds, staffId: person.id, enabled })
+      if (!enabled) setNotice({ text: `${person.name} can no longer sign in.` })
+      else if (data.isManager) setNotice({ text: `${person.name} is linked to their manager login.` })
+      else {
+        await resetPassword(data.email)
+        setNotice({ text: `Invite sent to ${data.email}. The email asks them to set a password.` })
+      }
+    } catch (err) {
+      console.error('Failed to change access:', err)
+      const known = ['functions/failed-precondition', 'functions/already-exists'].includes(err.code)
+      setNotice({ error: true, text: known ? err.message : 'That did not finish. Please try again.' })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const resendInvite = async (person) => {
+    setNotice(null)
+    try {
+      await resetPassword(person.email)
+      setNotice({ text: `Password email sent to ${person.email}.` })
+    } catch (err) {
+      console.error('Failed to send password email:', err)
+      setNotice({ error: true, text: 'The email could not be sent. Please try again in a few minutes.' })
+    }
+  }
+
+  if (availabilityFor) {
+    return (
+      <div>
+        <button type="button" className={`${quietButtonClass} mb-4`} onClick={() => setAvailabilityFor(null)}>Back to staff</button>
+        <h2 className="text-2xl font-bold text-gray-800 mb-5">{availabilityFor.name}&apos;s availability</h2>
+        <AvailabilityEditor staffId={availabilityFor.id} isManager />
+      </div>
+    )
+  }
+
+  const sorted = [...(staff ?? [])].sort(
+    (a, b) => (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name)
+  )
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <h2 className="text-2xl font-bold text-gray-800">Staff</h2>
+        {!editing && (
+          <button type="button" className={buttonClass} onClick={() => { setNotice(null); setEditing({}) }}>
+            Add staff member
+          </button>
+        )}
+      </div>
+      <Notice notice={notice} />
+      {editing && (
+        <StaffForm
+          key={editing.id ?? 'new'}
+          person={editing}
+          onClose={() => setEditing(null)}
+          onSaved={(text) => { setEditing(null); setNotice({ text }) }}
+        />
+      )}
+      {!staff && <p className="text-sm text-gray-500">Loading...</p>}
+      {staff && !staff.length && !editing && (
+        <p className="text-sm text-gray-600">No staff yet. Add each person who works shifts at the home.</p>
+      )}
+      {sorted.length > 0 && (
+        <ul className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
+          {sorted.map((person) => (
+            <li key={person.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-semibold text-gray-800">
+                  {person.name}
+                  {person.active === false && <span className="font-normal text-gray-500"> (not scheduled)</span>}
+                </p>
+                <p className="text-sm text-gray-600">
+                  {JOBS[person.job]}, {person.employment === 'full' ? 'full-time' : 'part-time'}, up to {person.maxHours} hours a week
+                </p>
+                <p className="text-sm text-gray-500">
+                  {person.email || 'No email'}, {person.hasAccess ? 'can sign in' : 'no login'}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={quietButtonClass} onClick={() => { setNotice(null); setEditing(person) }}>Edit</button>
+                <button type="button" className={quietButtonClass} onClick={() => setAvailabilityFor(person)}>Availability</button>
+                {person.hasAccess && (
+                  <button type="button" className={quietButtonClass} onClick={() => resendInvite(person)}>Resend invite</button>
+                )}
+                <button
+                  type="button"
+                  className={quietButtonClass}
+                  disabled={busyId === person.id || (!person.hasAccess && !person.email)}
+                  onClick={() => setAccess(person, !person.hasAccess)}
+                >
+                  {busyId === person.id ? 'Working...' : person.hasAccess ? 'Turn off login' : 'Invite'}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

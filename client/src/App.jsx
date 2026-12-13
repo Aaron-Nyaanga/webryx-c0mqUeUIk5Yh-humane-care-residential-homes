@@ -10,6 +10,7 @@ import Gallery from './pages/Gallery'
 import AdminLogin from './pages/AdminLogin'
 import ResetPassword from './pages/ResetPassword'
 import Dashboard from './pages/admin/Dashboard'
+import StaffPortal from './pages/staff/StaffPortal'
 import NotFound from './pages/NotFound'
 
 export default function App() {
@@ -24,6 +25,15 @@ export default function App() {
           element={
             <ProtectedRoute>
               <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/staff"
+          element={
+            <ProtectedRoute roles={['manager', 'employee']}>
+              <StaffPortal />
             </ProtectedRoute>
           }
         />
