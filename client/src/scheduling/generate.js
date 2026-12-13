@@ -1,13 +1,14 @@
 import {
-  SHIFTS, SHIFT_IDS, TEAMS, TEAM_SIZE, OVERTIME_AFTER, FULL_TIME_HOURS,
-  addDays, assignedTo, breaksRest, datesIn, isAvailable, isGuaranteed, maxHoursOf, weekHours, weekStart, weekday,
+  SHIFTS, SHIFT_IDS, TEAMS, TEAM_SIZE, OVERTIME_AFTER, FULL_TIME_HOURS, MIN_REST_HOURS,
+  addDays, assignedTo, breaksRest, datesIn, isAvailable, isGuaranteed, maxHoursOf, timesFor, weekHours, weekStart, weekday,
 } from './rules'
 
 const JOB_LIMIT = { nurse: 2, dsp: 2 } // Preferred 2 + 1 either way; a third nurse is a last resort, a third DSP never.
 
 /**
- * Builds a draft month. It never schedules overtime, breaks rest rules or ignores
- * availability; anything it can't fill is left open for a manager.
+ * Builds a draft month. It never schedules overtime or ignores availability. It breaks rest
+ * rules only for spots nobody else can take, with as few shifts in a row as possible, and
+ * findProblems flags those. Anything it still can't fill is left open for a manager.
  *
  * `existing` holds neighbouring months' assignments, so weeks that cross a month are counted.
  */
@@ -26,11 +27,33 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   const teamIds = (date, team) => team.shifts.flatMap((s) => assignedTo(all, date, s))
   const jobCount = (date, team, job) => teamIds(date, team).filter((id) => byId[id]?.job === job).length
 
+  // How many shifts someone would work without proper rest between them, counting this one
+  const shiftsInARow = (person, date, shift) => {
+    const near = [-4, -3, -2, -1, 0, 1, 2, 3, 4].flatMap((offset) => {
+      const day = addDays(date, offset)
+      return SHIFT_IDS
+        .filter((s) => (offset === 0 && s === shift) || assignedTo(all, day, s).includes(person.id))
+        .map((s) => {
+          const { from, to } = timesFor(all, day, s, person.id)
+          return { from: from + offset * 24, to: to + offset * 24, isNew: offset === 0 && s === shift }
+        })
+    }).sort((a, b) => a.from - b.from)
+    const rested = (i) => near[i].from - near[i - 1].to >= MIN_REST_HOURS
+    let first = near.findIndex((s) => s.isNew)
+    let last = first
+    while (first > 0 && !rested(first)) first--
+    while (last < near.length - 1 && !rested(last + 1)) last++
+    return last - first + 1
+  }
+
+  let backToBack = false // Turned on for the final step only
   const canWork = (person, date, shift) =>
     isAvailable(person, date, shift, weekly, offDates) &&
-    !SHIFT_IDS.some((s) => assignedTo(all, date, s).includes(person.id)) &&
     weekHours(all, person.id, date) + SHIFTS[shift].hours <= Math.min(maxHoursOf(person), OVERTIME_AFTER) &&
-    !breaksRest(all, person.id, date, shift)
+    !assignedTo(all, date, shift).includes(person.id) &&
+    (backToBack
+      ? !breaksRest(all, person.id, date, shift, undefined, 0)
+      : !SHIFT_IDS.some((s) => assignedTo(all, date, s).includes(person.id)) && !breaksRest(all, person.id, date, shift))
 
   // 1. Guaranteed shifts, unless the person marked the date off or picked something else. These may exceed a
   //    limit; findProblems flags that for the manager.
@@ -54,7 +77,7 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   const rank = (person, date, shift) => {
     const hours = weekHours(all, person.id, date)
     const needsHours = person.employment === 'full' && hours < FULL_TIME_HOURS
-    return [needsHours ? 0 : 1, switches(person, date, shift) ? 1 : 0, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
+    return [backToBack ? shiftsInARow(person, date, shift) : 0, needsHours ? 0 : 1, switches(person, date, shift) ? 1 : 0, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
   }
   const compare = (a, b) => {
     for (let i = 0; i < a.length; i++) {
@@ -73,7 +96,8 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
         for (const { shift, allow } of spotsFor(date)) {
           const options = people.filter((p) => allow(p) && canWork(p, date, shift))
           if (!options.length) continue
-          const order = [...priority(date, shift), options.length]
+          const inARow = backToBack ? Math.min(...options.map((p) => shiftsInARow(p, date, shift))) : 0
+          const order = [inARow, ...priority(date, shift), options.length]
           if (!best || compare(order, best.order) < 0) best = { date, shift, options, order }
         }
       }
@@ -102,7 +126,7 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   const longSpots = { s1: 2, s3: TEAM_SIZE }
   const hasRoom = (date, team) => teamIds(date, team).length < TEAM_SIZE
 
-  for (const week of [...new Set(dates.map(weekStart))]) {
+  const fillWeek = (week) => {
     const weekDates = dates.filter((d) => weekStart(d) === week)
 
     // 2. One nurse on every long shift.
@@ -141,6 +165,12 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     fill(weekDates, longShifts(lastResort))
     fill(weekDates, shiftTwo(lastResort))
   }
+
+  const weeks = [...new Set(dates.map(weekStart))]
+  weeks.forEach(fillWeek)
+  // 6. Once the whole month is filled, spots nobody could take may go to someone without full rest.
+  backToBack = true
+  weeks.forEach(fillWeek)
 
   return Object.fromEntries(dates.map((d) => [d, all[d]]))
 }

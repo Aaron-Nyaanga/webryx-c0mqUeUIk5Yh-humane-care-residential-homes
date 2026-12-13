@@ -131,15 +131,15 @@ function restBetween(a, b) {
     const [first, second] = startOf(a) <= startOf(b) ? [a, b] : [b, a];
     return startOf(second) - (startOf(first) + first.to - first.from);
 }
-/** True when taking this shift would leave too little rest before or after another one. */
-function breaksRest(assignments, staffId, date, shift, times = (0, exports.timesFor)(assignments, date, shift, staffId)) {
+/** True when taking this shift would leave less than `minimum` hours of rest before or after another one; 0 checks only for overlaps. */
+function breaksRest(assignments, staffId, date, shift, times = (0, exports.timesFor)(assignments, date, shift, staffId), minimum = exports.MIN_REST_HOURS) {
     for (const near of [(0, exports.addDays)(date, -1), date, (0, exports.addDays)(date, 1)]) {
         for (const other of exports.SHIFT_IDS) {
             if (near === date && other === shift)
                 continue;
             if (!(0, exports.assignedTo)(assignments, near, other).includes(staffId))
                 continue;
-            if (restBetween(Object.assign({ date }, times), Object.assign({ date: near }, (0, exports.timesFor)(assignments, near, other, staffId))) < exports.MIN_REST_HOURS)
+            if (restBetween(Object.assign({ date }, times), Object.assign({ date: near }, (0, exports.timesFor)(assignments, near, other, staffId))) < minimum)
                 return true;
         }
     }

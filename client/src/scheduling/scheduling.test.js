@@ -28,7 +28,7 @@ describe('generateSchedule', () => {
     for (const [n, d] of [[2, 10], [0, 12], [5, 7], [12, 0], [1, 1], [0, 0]]) {
       const staff = team(n, d)
       const { assignments, problems } = run(staff)
-      for (const bad of ['overtime', 'limit', 'rest', 'unavailable', 'extra']) expect(types(problems)).not.toContain(bad)
+      for (const bad of ['overtime', 'limit', 'unavailable', 'extra']) expect(types(problems)).not.toContain(bad)
       const job = Object.fromEntries(staff.map((p) => [p.id, p.job]))
       for (const date of datesIn(MONTH)) {
         const { s1, s2, s3 } = assignments[date]
@@ -38,6 +38,34 @@ describe('generateSchedule', () => {
         }
       }
     }
+  })
+
+  it('works someone back to back only when nobody else can, and flags it', () => {
+    const DAY = '2027-02-08'
+    const person = (id) => ({ id, name: id, job: 'dsp', employment: 'part', maxHours: 40 })
+    const draft = (others) => run([person('a'), ...Object.keys(others).map(person)], { weekly: { a: { [DAY]: ['s1', 's3'] }, ...others } })
+    const alone = draft({})
+    expect([alone.assignments[DAY].s1, alone.assignments[DAY].s3]).toEqual([['a'], ['a']])
+    expect(alone.problems.some((p) => p.type === 'rest' && p.date === DAY && p.staffId === 'a')).toBe(true)
+    // Two others fill the two night spots that don't need a nurse
+    const helped = draft({ b: { [DAY]: ['s3'] }, c: { [DAY]: ['s3'] } })
+    expect(helped.assignments[DAY].s3).toEqual(expect.arrayContaining(['b', 'c']))
+    expect(helped.assignments[DAY].s3).not.toContain('a')
+    expect(types(helped.problems)).not.toContain('rest')
+  })
+
+  it('has no limit in a row when there is nobody else, but never overlaps shifts', () => {
+    const [MON, TUE] = ['2027-02-08', '2027-02-09']
+    const person = (id) => ({ id, name: id, job: 'nurse', employment: 'part', maxHours: 40 })
+    const a = { [MON]: ['s1', 's2', 's3'], [TUE]: ['s1'] }
+    const draft = (others) => run([person('a'), ...Object.keys(others).map(person)], { weekly: { a, ...others } }).assignments
+    const alone = draft({})
+    expect([alone[MON], alone[TUE].s1]).toEqual([{ s1: ['a'], s2: [], s3: ['a'] }, ['a']])
+    // Enough other people for the night, so nobody goes without rest
+    const night = { [MON]: ['s3'] }
+    const helped = draft({ b: night, c: night, d: night })
+    expect(helped[MON].s3).toEqual(expect.arrayContaining(['b', 'c', 'd']))
+    expect(helped[MON].s3).not.toContain('a')
   })
 
   it('with 2 nurses, flags the shifts without one and keeps that spot open', () => {
