@@ -1,6 +1,6 @@
 import {
   OVERTIME_AFTER, SHIFT_IDS, SHIFTS, addMonths, assignedTo, breaksRest, findProblems,
-  isAvailable, maxHoursOf, openGaps, scheduleId, shiftsFor, usualTimes, weekHours,
+  isAvailable, maxHoursOf, openGaps, scheduleId, shiftsFor, startDate, usualTimes, weekHours,
 } from '../scheduling/rules.js'
 import { reasonsAgainst } from '../scheduling/suggest.js'
 import { ActionError } from './errors'
@@ -159,14 +159,16 @@ export function reviewPlacement(input: {
   const others = (SHIFT_IDS as string[]).filter((other) => other !== shift && assignedTo(assignments, date, other).includes(person.id))
   if (others.length) hard.push(`${person.name} is already working ${others.map((other) => shiftTitle(other)).join(' and ')} that day.`)
   if (breaksRest(assignments, person.id, date, shift, hours)) hard.push(`${person.name} would have less than 10 hours of rest around that shift.`)
-  if ((offDates[person.id] ?? []).includes(date)) hard.push(`${person.name} has that date off.`)
+  // 12am hours are worked the day after the schedule date
+  const dayOff = (offDates[person.id] ?? []).includes(startDate(date, hours) as string)
+  if (dayOff) hard.push(`${person.name} has that date off.`)
   if (callOuts.some((callOut) => callOut.staffId === person.id && callOut.date === date)) {
     hard.push(`${person.name} has a recorded call-out that day.`)
   }
   const week = (weekHours(assignments, person.id, date) as number) + (adding ? hours.to - hours.from : 0)
   if (adding && week > maxHoursOf(person)) hard.push(`${person.name} would be at ${week} hours that week, over their ${maxHoursOf(person)}-hour limit.`)
   if (adding && week > OVERTIME_AFTER) warnings.push(`overtime: ${week} hours`)
-  if (adding && !(offDates[person.id] ?? []).includes(date) && !isAvailable(person, date, shift, weekly, offDates)) {
+  if (adding && !dayOff && !isAvailable(person, date, shift, weekly, offDates, hours)) {
     warnings.push('not on their usual availability')
   }
   if (adding) {

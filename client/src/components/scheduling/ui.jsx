@@ -1,4 +1,4 @@
-import { JOBS, addMonths, formatMonth } from '../../scheduling/rules'
+import { CHOICES, CHOICE_IDS, JOBS, addDays, addMonths, formatMonth } from '../../scheduling/rules'
 
 export const buttonClass =
   'bg-[#387A74] hover:bg-[#2d4a47] text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
@@ -30,10 +30,32 @@ export function Notice({ notice }) {
   )
 }
 
-const OVERLAPS = { s1: 's2', s2: 's1' } // Evening is inside the day shift, so picking one drops the other
-/** Adds or removes a shift from one day's list. */
-export const pickShift = (current, shift) =>
-  current.includes(shift) ? current.filter((s) => s !== shift) : [...current.filter((s) => s !== OVERLAPS[shift]), shift].sort()
+// s6 is picked on the morning it happens, so on that date it runs from midnight
+const overlap = (a, b, days = 0) => {
+  const [x, y] = [CHOICES[a], CHOICES[b]]
+  const start = (c) => c.from - c.offset * 24
+  const gap = days * 24
+  return start(x) < y.to - y.offset * 24 + gap && start(y) + gap < x.to - x.offset * 24
+}
+/** Pairs of choices on one day's list that can't both be worked. */
+export const overlapsIn = (list) => list.flatMap((a, i) => list.slice(i + 1).filter((b) => overlap(a, b)).map((b) => [a, b]))
+
+/**
+ * Adds or removes a choice on one day, dropping anything it overlaps there or on the days beside it
+ * (a night shift runs into the next morning). Keys are dates, or weekdays from 0 to 6.
+ */
+export function pickShift(value, key, choice) {
+  const current = value[key] ?? []
+  if (current.includes(choice)) return { ...value, [key]: current.filter((c) => c !== choice) }
+  const beside = (days) => (String(key).length > 1 ? addDays(key, days) : (Number(key) + days + 7) % 7)
+  const next = { ...value }
+  for (const days of [-1, 0, 1]) {
+    const day = days ? beside(days) : key
+    if (next[day]) next[day] = next[day].filter((c) => !overlap(choice, c, days))
+  }
+  next[key] = [...(next[key] ?? []), choice].sort((a, b) => CHOICE_IDS.indexOf(a) - CHOICE_IDS.indexOf(b))
+  return next
+}
 
 /** Matches every word typed against a person's name and job, in any order. */
 export const matchesSearch = (person, search) => {

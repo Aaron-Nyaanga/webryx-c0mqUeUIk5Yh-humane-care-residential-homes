@@ -95,6 +95,10 @@ describe('filling shifts', () => {
     assert.equal(await warned(picks({ [date]: ['s2'] })), false)
     assert.equal(await warned(picks({ [date]: ['s1'] })), true)
     assert.equal(await warned(picks(null)), true)
+    // 12am-9am on the 2nd is the night of the 1st, from hour 24 to 33
+    const early = await createStaffingService(picks({ [`${month}-02`]: ['s6'] })).assignToShift({ date, shift: 's3', staffId: 'off', from: 24, to: 33 })
+    assert.equal(early.ok, true, early.ok ? '' : early.message)
+    assert.ok(!early.data.warnings.some((item) => /usual availability/.test(item)))
 
     const read = async (data) => (await createStaffingService(data).getAvailability({ month })).data.people.find((p) => p.staffId === 'off')
     const { picksDates, weekly, dates, confirmedForMonth } = await read(picks({ [date]: ['s2'] }))

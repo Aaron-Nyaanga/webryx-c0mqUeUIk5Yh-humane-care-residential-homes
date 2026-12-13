@@ -94,10 +94,11 @@ async function loadContext(store, month) {
     var _a, _b, _c, _d;
     const previous = (0, rules_js_1.addMonths)(month, -1);
     const next = (0, rules_js_1.addMonths)(month, 1);
-    const [staff, availability, monthly, before, draft, after, posted, settings] = await Promise.all([
+    const [staff, availability, monthly, nextMonthly, before, draft, after, posted, settings] = await Promise.all([
         loadStaff(store),
         store.list('availability'),
         store.list('monthAvailability', { whereField: 'month', whereValue: month }),
+        store.list('monthAvailability', { whereField: 'month', whereValue: next }),
         store.get('schedules', (0, rules_js_1.scheduleId)(previous)),
         store.get('schedules', (0, rules_js_1.scheduleId)(month)),
         store.get('schedules', (0, rules_js_1.scheduleId)(next)),
@@ -114,10 +115,13 @@ async function loadContext(store, month) {
     }
     // By weekday, or by date for people who pick dates each month
     const weekly = {};
+    const workable = {}; // `weekly` plus the 12am shift on this month's last night
     const pickers = new Set();
+    const nextOf = new Map(nextMonthly.map((doc) => [doc.id.slice(month.length + 1), doc.data]));
     for (const person of staff) {
         const { id } = person;
         weekly[id] = (0, rules_js_1.shiftsFor)(person, usualOf.get(id), monthlyOf.get(id));
+        workable[id] = (0, rules_js_1.shiftsThrough)(person, usualOf.get(id), monthlyOf.get(id), month, nextOf.get(id));
         if ((0, rules_js_1.picksDates)(usualOf.get(id), monthlyOf.get(id)))
             pickers.add(id);
     }
@@ -129,6 +133,7 @@ async function loadContext(store, month) {
         staff,
         staffById: new Map(staff.map((person) => [person.id, person])),
         weekly,
+        workable,
         pickers,
         monthlyOf,
         offDates,
@@ -153,7 +158,7 @@ function contextForRules(loaded, assignments) {
     return {
         assignments,
         staff: loaded.staff,
-        weekly: loaded.weekly,
+        weekly: loaded.workable,
         offDates: loaded.offDates,
         callOuts: loaded.callOuts,
     };
@@ -182,7 +187,7 @@ async function getSchedule(store, input, clock) {
     const people = ((_b = (_a = loaded.posted) === null || _a === void 0 ? void 0 : _a.people) !== null && _b !== void 0 ? _b : {});
     const problemSource = hasDraft ? loaded.merged : view;
     const problems = (hasDraft || hasPosted)
-        ? (0, rules_js_1.findProblems)({ month, assignments: problemSource, staff: loaded.staff, weekly: loaded.weekly, offDates: loaded.offDates })
+        ? (0, rules_js_1.findProblems)({ month, assignments: problemSource, staff: loaded.staff, weekly: loaded.workable, offDates: loaded.offDates })
         : [];
     const spots = (0, rules_js_1.openSpots)(month, view);
     const days = (0, rules_js_1.datesIn)(month).filter((date) => !dateFilter || date === dateFilter).map((date) => ({
@@ -342,7 +347,7 @@ async function getAvailability(store, input, clock) {
     };
 }
 async function suggestCoverage(store, input, clock) {
-    var _a, _b, _c;
+    var _a, _b;
     const date = (0, ids_1.parseDate)(input.date);
     const shift = (0, ids_1.parseShift)(input.shift);
     const month = date.slice(0, 7);
@@ -352,17 +357,15 @@ async function suggestCoverage(store, input, clock) {
     const basis = loaded.draft ? 'draft' : loaded.posted ? 'posted' : 'none';
     const assignments = loaded.draft ? loaded.merged : loaded.postedAssignments;
     const result = (0, suggest_js_1.candidatesFor)(contextForRules(loaded, assignments), date, shift);
-    const span = ((_a = result.gap) !== null && _a !== void 0 ? _a : (0, rules_js_1.usualTimes)(shift));
-    const hoursAdded = span.to - span.from;
     const mapFit = (fit, eligible) => ({
         staffId: fit.person.id,
         name: fit.person.name,
         job: fit.person.job,
         phone: fit.person.phone,
         shift,
-        from: span.from,
-        to: span.to,
-        hoursAdded,
+        from: fit.times.from,
+        to: fit.times.to,
+        hoursAdded: fit.times.to - fit.times.from,
         hoursThisWeek: fit.hours,
         eligible,
         reasons: fit.reasons,
@@ -371,7 +374,7 @@ async function suggestCoverage(store, input, clock) {
             ? 'There is no schedule for this month yet.'
             : result.gap
                 ? null
-                : 'That shift has no open spot on the schedule used here.', gap: result.gap ? describeSpot(Object.assign(Object.assign({}, result.gap), { date, shift })) : null, best: ((_b = result.best) !== null && _b !== void 0 ? _b : []).map((fit) => mapFit(fit, true)), others: ((_c = result.others) !== null && _c !== void 0 ? _c : []).map((fit) => mapFit(fit, false)) });
+                : 'That shift has no open spot on the schedule used here.', gap: result.gap ? describeSpot(Object.assign(Object.assign({}, result.gap), { date, shift })) : null, best: ((_a = result.best) !== null && _a !== void 0 ? _a : []).map((fit) => mapFit(fit, true)), others: ((_b = result.others) !== null && _b !== void 0 ? _b : []).map((fit) => mapFit(fit, false)) });
 }
 async function listAudit(store, input) {
     const limit = input.limit === undefined ? 20 : input.limit;

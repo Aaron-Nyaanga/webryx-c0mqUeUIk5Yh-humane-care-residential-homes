@@ -76,7 +76,7 @@ exports.TOOLS = [
     {
         name: 'get_availability',
         title: 'Get availability',
-        description: 'Read each person\'s availability for a month, the dates they marked off, and whether they confirmed that month. weekly is their usual week. People whose weeks vary have picksDates true and their shifts by date in dates; while confirmedForMonth is false they have not sent dates yet.',
+        description: 'Read each person\'s availability for a month, the dates they marked off, and whether they confirmed that month. weekly is their usual week. People whose weeks vary have picksDates true and their shifts by date in dates; while confirmedForMonth is false they have not sent dates yet. Availability uses s1 9am-9pm, s2 5pm-9pm, s3 9pm-9am, s4 9am-5pm, s5 5pm-12am, and s6 12am-9am on the morning of that date. On the schedule, s4 is s1 with from 9 to 17, s5 is s2 with from 17 to 24, and s6 is s3 on the day before with from 24 to 33.',
         inputSchema: objectSchema({ month }),
         annotations: readOnly,
         write: false,

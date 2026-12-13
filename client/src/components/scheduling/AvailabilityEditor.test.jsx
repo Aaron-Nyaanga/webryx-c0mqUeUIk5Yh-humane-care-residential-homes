@@ -15,7 +15,7 @@ const month = addMonths(currentMonth(), 1)
 const dates = datesIn(month)
 const cell = (date) => screen.getByRole('button', { name: new RegExp(`^${formatDate(date)}:`) })
 const tap = async (shift, ...list) => {
-  await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${shift}`) }))
+  await userEvent.click(screen.getByRole('button', { name: new RegExp(`^${shift} ?\\d`) }))
   for (const date of list) await userEvent.click(cell(date))
 }
 const saved = (name) => set.mock.calls.find(([path]) => path.startsWith(`${name}/`))?.[1]
@@ -61,16 +61,32 @@ describe('AvailabilityEditor', () => {
     // Saved before guaranteed shifts could be changed, so they start checked
     load({ staff: { employment: 'full', guaranteed: { 3: ['s2'] } }, availability: { weekly: { 1: ['s1', 's2'], 3: ['s3'] } } })
     render(<AvailabilityEditor staffId="p" />)
-    const box = (name) => screen.getByRole('checkbox', { name: `Usual week: ${name}` })
-    expect(box('Wednesday Shift 2')).toBeChecked()
-    await userEvent.click(box('Wednesday Shift 1'))
-    expect(box('Wednesday Shift 2')).not.toBeChecked()
+    const box = (name) => screen.getByRole('checkbox', { name: new RegExp(`^Usual week: ${name} \\d`) })
+    expect(box('Wednesday Evening')).toBeChecked()
+    await userEvent.click(box('Wednesday Day'))
+    expect(box('Wednesday Evening')).not.toBeChecked()
     const button = screen.getByRole('button', { name: 'Save usual week' })
     expect(button).toBeDisabled()
-    expect(screen.getByText(/Choose one for Monday/)).toBeInTheDocument()
-    await userEvent.click(box('Monday Shift 2'))
+    expect(screen.getByText(/Choose one of them for Monday/)).toBeInTheDocument()
+    await userEvent.click(box('Monday Evening'))
     await userEvent.click(button)
     expect(saved('availability')).toMatchObject({ varies: false, weekly: { 1: ['s1'], 3: ['s1', 's3'] } })
+  })
+
+  it('offers the shorter shifts and drops overlaps, including across midnight', async () => {
+    load()
+    render(<AvailabilityEditor staffId="p" />)
+    await tap('Short day', dates[0])
+    await tap('Late evening', dates[0])
+    expect(cell(dates[0])).toHaveAccessibleName(/: Short day and Late evening$/)
+    await tap('Day', dates[0]) // 9am-9pm covers both
+    expect(cell(dates[0])).toHaveAccessibleName(/: Day$/)
+    // A night runs until 9am, so it can't go with the next morning's 12am-9am
+    await tap('Night', dates[3])
+    await tap('Early morning', dates[4])
+    expect(cell(dates[3])).toHaveAccessibleName(/nothing picked/)
+    await tap('Night', dates[3])
+    expect(cell(dates[4])).toHaveAccessibleName(/nothing picked/)
   })
 
   it('locks staff, but not managers, once the month is posted', () => {

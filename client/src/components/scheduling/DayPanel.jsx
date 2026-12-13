@@ -1,21 +1,24 @@
 import { useState } from 'react'
 import {
-  JOBS, SHIFTS, SHIFT_IDS, assignedTo, customTimes, formatDate, formatTimes, maxHoursOf, startDate, timesFor,
+  JOBS, SHIFTS, SHIFT_IDS, assignedTo, customTimes, formatDate, formatTimes, maxHoursOf, startDate, timesFor, usualTimes,
 } from '../../scheduling/rules'
 import { candidatesFor } from '../../scheduling/suggest'
 import TimesEditor from './TimesEditor'
 import { PhoneLink, cardClass, inputClass, matchesSearch } from './ui'
 
 const SUGGESTIONS = 3
+const sameTimes = (a, b) => a.from === b.from && a.to === b.to
 
 function Candidate({ candidate, shift, date, onAdd }) {
-  const { person, hours, reasons } = candidate
+  const { person, hours, reasons, times } = candidate
+  const isPart = !sameTimes(times, usualTimes(shift))
   return (
     <li className="flex items-center justify-between gap-2 py-1.5">
       <span className="text-gray-800">
         {person.name} <span className="text-gray-500">({JOBS[person.job]})</span>
         <span className={`block text-xs ${reasons.length ? 'text-red-700' : 'text-gray-500'}`}>
           {reasons.length ? reasons.join(', ') : `${hours} of ${maxHoursOf(person)} hours that week`}
+          {isPart && `, ${formatTimes(times)}`}
         </span>
         {person.phone && <PhoneLink phone={person.phone} className="block text-xs text-[#387A74] underline" />}
       </span>
@@ -47,7 +50,7 @@ function FindStaff({ label, candidates, shift, date, onAdd }) {
         onChange={(e) => setSearch(e.target.value)}
       />
       <ul className="max-h-64 overflow-y-auto pr-1 divide-y divide-gray-100">
-        {found.map((c) => <Candidate key={c.person.id} candidate={c} shift={shift} date={date} onAdd={() => onAdd(c.person)} />)}
+        {found.map((c) => <Candidate key={c.person.id} candidate={c} shift={shift} date={date} onAdd={() => onAdd(c)} />)}
       </ul>
       {!found.length && <p className="text-gray-500 py-2">Nobody else matches that.</p>}
     </details>
@@ -78,9 +81,9 @@ export default function DayPanel({ date, context, problems, busy, onChange, canC
         const { gap, best, others } = candidatesFor(context, date, shift)
         const callOuts = context.callOuts.filter((c) => c.date === date && c.shift === shift)
         const everyone = [...best, ...others]
-        // Someone filling part of a shift gets only those hours
-        const add = ({ id }) =>
-          onChange(shift, [...ids, id], gap?.partial ? { ...times, [id]: { from: gap.from, to: gap.to } } : times)
+        // Someone filling part of a shift, or who picked only part of it, gets only those hours
+        const add = ({ person: { id }, times: own }) =>
+          onChange(shift, [...ids, id], sameTimes(own, usualTimes(shift)) ? times : { ...times, [id]: { from: own.from, to: own.to } })
         const setTimes = (id, picked) => {
           const { [id]: _, ...rest } = times
           onChange(shift, ids, picked ? { ...rest, [id]: picked } : rest)
@@ -147,7 +150,7 @@ export default function DayPanel({ date, context, problems, busy, onChange, canC
                 </p>
                 <ul>
                   {best.slice(0, SUGGESTIONS).map((c) => (
-                    <Candidate key={c.person.id} candidate={c} shift={shift} date={date} onAdd={() => add(c.person)} />
+                    <Candidate key={c.person.id} candidate={c} shift={shift} date={date} onAdd={() => add(c)} />
                   ))}
                 </ul>
               </>

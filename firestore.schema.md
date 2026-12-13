@@ -51,7 +51,7 @@ Fields:
 
 ## Staff scheduling
 
-Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm), "s3" (9pm-9am). Weekday keys are "0" (Sunday) to "6".
+Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm), "s3" (9pm-9am). Availability and guaranteed shifts can also hold "s4" (9am-5pm), "s5" (5pm-12am) and "s6" (12am-9am, the morning of that date); see CHOICES in rules.js. The schedule stores those as s1, s2 and the previous day's s3 with custom `times`. Weekday keys are "0" (Sunday) to "6".
 
 - staff/{id}: name, email, job ("nurse" | "dsp"), employment ("full" | "part"), maxHours, guaranteed ({ weekday: [shift] }; placed first when their own availability includes the shift, and used alone until they enter any), active, phone (optional). uid and hasAccess are set only by the setStaffAccess function. users/{uid}.staffId links a login to this record.
 - availability/{staffId}: weekly ({ weekday: [shift] }), varies (true when they pick dates each month instead of a usual week; missing on weeks saved before guaranteed shifts could be changed, so those shifts are added to `weekly`), updatedAt

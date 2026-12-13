@@ -121,7 +121,7 @@ function withoutPerson(all, date, shift, staffId) {
     return next;
 }
 function reviewPlacement(input) {
-    var _a, _b;
+    var _a;
     const { person, date, shift, hours, assignments, weekly, offDates, callOuts, staff, adding } = input;
     const hard = [];
     const warnings = [];
@@ -136,7 +136,9 @@ function reviewPlacement(input) {
         hard.push(`${person.name} is already working ${others.map((other) => shiftTitle(other)).join(' and ')} that day.`);
     if ((0, rules_js_1.breaksRest)(assignments, person.id, date, shift, hours))
         hard.push(`${person.name} would have less than 10 hours of rest around that shift.`);
-    if (((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes(date))
+    // 12am hours are worked the day after the schedule date
+    const dayOff = ((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes((0, rules_js_1.startDate)(date, hours));
+    if (dayOff)
         hard.push(`${person.name} has that date off.`);
     if (callOuts.some((callOut) => callOut.staffId === person.id && callOut.date === date)) {
         hard.push(`${person.name} has a recorded call-out that day.`);
@@ -146,7 +148,7 @@ function reviewPlacement(input) {
         hard.push(`${person.name} would be at ${week} hours that week, over their ${(0, rules_js_1.maxHoursOf)(person)}-hour limit.`);
     if (adding && week > rules_js_1.OVERTIME_AFTER)
         warnings.push(`overtime: ${week} hours`);
-    if (adding && !((_b = offDates[person.id]) !== null && _b !== void 0 ? _b : []).includes(date) && !(0, rules_js_1.isAvailable)(person, date, shift, weekly, offDates)) {
+    if (adding && !dayOff && !(0, rules_js_1.isAvailable)(person, date, shift, weekly, offDates, hours)) {
         warnings.push('not on their usual availability');
     }
     if (adding) {

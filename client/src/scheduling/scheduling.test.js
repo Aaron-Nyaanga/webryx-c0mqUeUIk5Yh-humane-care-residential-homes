@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { generateSchedule } from './generate'
 import { needLabels, openNeeds, rosterOf } from './posted'
 import { candidatesFor } from './suggest'
-import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsFor, shiftsOf, weekHours, weekStart } from './rules'
+import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsFor, shiftsOf, shiftsThrough, timesFor, weekHours, weekStart } from './rules'
 
 const MONTH = '2027-02'
 const always = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [d, SHIFT_IDS]))
@@ -52,6 +52,18 @@ describe('generateSchedule', () => {
     expect(helped.assignments[DAY].s3).toEqual(expect.arrayContaining(['b', 'c']))
     expect(helped.assignments[DAY].s3).not.toContain('a')
     expect(types(helped.problems)).not.toContain('rest')
+  })
+
+  it('puts a second person on Shift 2 only when the day is still short', () => {
+    const DAY = '2027-02-11' // A Thursday
+    const person = (id, job, extra) => ({ id, name: id, job, employment: 'part', maxHours: 40, ...extra })
+    const evening = { [DAY]: ['s2'] }
+    const small = run([person('n', 'nurse', { guaranteed: { 4: ['s2'] } }), person('d', 'dsp')], { weekly: { n: evening, d: evening } })
+    expect(small.assignments[DAY].s2.sort()).toEqual(['d', 'n'])
+    // With enough people for Shift 1, one person on Shift 2 is still all a day gets
+    const full = run([...team(9, 7), person('x', 'dsp')], { weekly: { ...free(team(9, 7)), x: evening } })
+    expect(Object.values(full.assignments).every((day) => day.s2.length === 1)).toBe(true)
+    expect(types(full.problems)).toEqual(new Set())
   })
 
   it('has no limit in a row when there is nobody else, but never overlaps shifts', () => {
@@ -189,6 +201,67 @@ describe('generateSchedule', () => {
     const { assignments } = run(staff)
     expect(shiftsOf(assignments, 'n0')).toEqual([])
     expect(run(staff).assignments).toEqual(assignments)
+  })
+})
+
+describe('shorter shifts', () => {
+  const person = (id, job = 'nurse') => ({ id, name: id, job, employment: 'part', maxHours: 40 })
+  const THU = '2027-02-11'
+  const WED = '2027-02-10'
+
+  it('puts each one on the right day with its own hours', () => {
+    const weekly = { a: { [THU]: ['s4'] }, b: { [THU]: ['s5'] }, c: { [THU]: ['s6'] } }
+    const { assignments, problems } = run(['a', 'b', 'c'].map((id) => person(id)), { weekly })
+    const on = (id) => shiftsOf(assignments, id).map(({ date, shift }) => ({ date, shift, ...timesFor(assignments, date, shift, id) }))
+    expect(on('a')).toEqual([{ date: THU, shift: 's1', from: 9, to: 17 }])
+    expect(on('b')).toEqual([{ date: THU, shift: 's2', from: 17, to: 24 }])
+    // Thursday 12am is on Wednesday's night shift
+    expect(on('c')).toEqual([{ date: WED, shift: 's3', from: 24, to: 33 }])
+    expect(startDate(WED, { from: 24 })).toBe(THU)
+    expect(types(problems)).not.toContain('unavailable')
+  })
+
+  it('covers a whole day with only short shifts', () => {
+    const weekly = {}
+    const staff = []
+    for (const [choice, day, n] of [['s4', THU, 2], ['s5', THU, 3], ['s6', '2027-02-12', 3]]) {
+      for (let i = 0; i < n; i++) {
+        staff.push(person(`${choice}${i}`, i ? 'dsp' : 'nurse'))
+        weekly[`${choice}${i}`] = { [day]: [choice] }
+      }
+    }
+    const { problems } = run(staff, { weekly })
+    expect(problems.filter((p) => p.date === THU)).toEqual([])
+  })
+
+  it('still uses someone free all day when short shifts filled the middle of it', () => {
+    const staff = [person('n'), person('long', 'dsp'), person('short', 'dsp')]
+    const weekly = { n: { [THU]: ['s4'] }, long: { [THU]: ['s1'] }, short: { [THU]: ['s4'] } }
+    const { assignments } = run(staff, { weekly })
+    expect(shiftsOf(assignments, 'n')).toHaveLength(1)
+    // Both fit, because the evening still needs the person who stays until 9pm
+    expect(shiftsOf(assignments, 'long')).toHaveLength(1)
+  })
+
+  it('follows dates off, guaranteed shifts and the end of a month', () => {
+    const c = person('c')
+    const usual = { weekly: { 4: ['s6'] }, varies: false }
+    const week = (offDates = {}) => run([c], { weekly: { c: shiftsThrough(c, usual, null, MONTH, null) }, offDates }).assignments
+    expect(week()[WED].s3).toEqual(['c'])
+    expect(week({ c: [THU] })[WED].s3).toEqual([]) // The day they would come in
+    const late = shiftsThrough(c, { varies: true }, { month: MONTH, dates: {} }, MONTH, { month: '2027-03', dates: { '2027-03-01': ['s6'] } })
+    expect(run([c], { weekly: { c: late } }).assignments['2027-02-28'].s3).toEqual(['c'])
+    const g = { ...person('g', 'dsp'), guaranteed: { 4: ['s6'] } }
+    const busy = [...team(9, 7), g]
+    expect(run(busy, { weekly: { ...free(team(9, 7)), g: { 4: ['s6'] } } }).assignments[WED].s3).toContain('g')
+  })
+
+  it('suggests someone for only the hours they picked', () => {
+    const staff = [person('a'), person('b')]
+    const context = { staff, weekly: { a: { [THU]: ['s4'] }, b: {} }, offDates: {}, assignments: { [THU]: { s1: [], s2: [], s3: [] } } }
+    const { best, others } = candidatesFor(context, THU, 's1')
+    expect(best).toMatchObject([{ person: { id: 'a' }, times: { from: 9, to: 17 } }])
+    expect(others.map((c) => c.person.id)).toEqual(['b'])
   })
 })
 

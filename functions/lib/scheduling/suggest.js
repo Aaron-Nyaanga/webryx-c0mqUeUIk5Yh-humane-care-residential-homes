@@ -14,7 +14,7 @@ function reasonsAgainst({ assignments, staff, weekly, offDates, callOuts = [] },
     else if ((0, rules_1.breaksRest)(assignments, person.id, date, shift, times)) {
         reasons.push('not enough rest');
     }
-    if (!(0, rules_1.isAvailable)(person, date, shift, weekly, offDates))
+    if (!(0, rules_1.isAvailable)(person, date, shift, weekly, offDates, times))
         reasons.push('not available');
     const hours = (0, rules_1.weekHours)(assignments, person.id, date) + times.to - times.from;
     if (hours > rules_1.OVERTIME_AFTER)
@@ -31,21 +31,28 @@ function reasonsAgainst({ assignments, staff, weekly, offDates, callOuts = [] },
 }
 /**
  * Everyone who could be added to a shift: good fits ranked best first, then the rest with reasons.
- * `gap` is what they would fill, when only part of the shift is open.
+ * `gap` is what they would fill, when only part of the shift is open. Each person's `times` are the
+ * hours to add them for: the gap, or only the hours they picked when those cover part of it.
  */
 function candidatesFor(context, date, shift) {
-    const { assignments, staff } = context;
+    const { assignments, staff, weekly, offDates } = context;
     const current = (0, rules_1.assignedTo)(assignments, date, shift);
     const jobOf = (id) => { var _a; return (_a = staff.find((p) => p.id === id)) === null || _a === void 0 ? void 0 : _a.job; };
     const gap = (0, rules_1.openGaps)(assignments, date, jobOf).find((g) => g.shift === shift);
     const needsNurse = (gap === null || gap === void 0 ? void 0 : gap.job) === 'nurse';
     const list = staff
         .filter((p) => p.active !== false && !current.includes(p.id))
-        .map((person) => ({
-        person,
-        hours: (0, rules_1.weekHours)(assignments, person.id, date),
-        reasons: reasonsAgainst(context, person, date, shift, gap !== null && gap !== void 0 ? gap : (0, rules_1.usualTimes)(shift)),
-    }));
+        .map((person) => {
+        const open = gap !== null && gap !== void 0 ? gap : (0, rules_1.usualTimes)(shift);
+        const own = (0, rules_1.isAvailable)(person, date, shift, weekly, offDates, open) ? undefined : (0, rules_1.pickedTimes)(person, date, shift, weekly, offDates);
+        const times = own && own.from < open.to && own.to > open.from ? own : open;
+        return {
+            person,
+            times,
+            hours: (0, rules_1.weekHours)(assignments, person.id, date),
+            reasons: reasonsAgainst(context, person, date, shift, times),
+        };
+    });
     const score = ({ person, hours }) => [
         needsNurse && person.job !== 'nurse' ? 1 : 0,
         person.employment === 'full' && hours < rules_1.FULL_TIME_HOURS ? 0 : 1,
