@@ -8,6 +8,7 @@ import Contact from './pages/Contact'
 import Careers from './pages/Careers'
 import Gallery from './pages/Gallery'
 import AdminLogin from './pages/AdminLogin'
+import ResetPassword from './pages/ResetPassword'
 import Dashboard from './pages/admin/Dashboard'
 import NotFound from './pages/NotFound'
 
@@ -17,6 +18,7 @@ export default function App() {
       <Routes>
         {/* Admin routes — no Header/Footer */}
         <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route
           path="/admin/dashboard"
           element={

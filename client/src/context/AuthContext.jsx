@@ -38,7 +38,12 @@ export function AuthProvider({ children }) {
 
   const login = (email, password) => signInWithEmailAndPassword(auth, email, password)
   const logout = () => signOut(auth)
-  const resetPassword = (email) => sendPasswordResetEmail(auth, email)
+  // Reset emails link to Webmint's shared page, which forwards to this url
+  const resetPassword = (email) =>
+    sendPasswordResetEmail(auth, email, {
+      url: `${window.location.origin}/reset-password`,
+      handleCodeInApp: true,
+    })
 
   return (
     <AuthContext.Provider value={{ user, role, login, logout, resetPassword }}>
