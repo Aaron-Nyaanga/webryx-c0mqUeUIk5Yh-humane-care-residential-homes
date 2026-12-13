@@ -54,6 +54,22 @@ describe('generateSchedule', () => {
     expect(types(helped.problems)).not.toContain('rest')
   })
 
+  it('uses overtime only when nobody else can work, flags it, and keeps a personal limit', () => {
+    const nights = ['2027-02-08', '2027-02-10', '2027-02-12', '2027-02-13']
+    const picks = Object.fromEntries(nights.map((d) => [d, ['s3']]))
+    const person = (id, maxHours = null) => ({ id, name: id, job: 'nurse', employment: 'part', maxHours })
+    const worked = ({ assignments }, id) => weekHours(assignments, id, nights[0])
+    const alone = run([person('a')], { weekly: { a: picks } })
+    expect(worked(alone, 'a')).toBe(48)
+    expect(alone.problems.filter((p) => p.type === 'overtime')).toMatchObject([{ staffId: 'a', message: expect.stringContaining('48 hours, 8 overtime') }])
+    // Enough others on the last night, so nobody needs overtime
+    const last = { [nights[3]]: ['s3'] }
+    const helped = run(['a', 'b', 'c', 'd'].map((id) => person(id)), { weekly: { a: picks, b: last, c: last, d: last } })
+    expect(worked(helped, 'a')).toBe(36)
+    expect(types(helped.problems)).not.toContain('overtime')
+    expect(worked(run([person('a', 40)], { weekly: { a: picks } }), 'a')).toBe(36)
+  })
+
   it('puts a second person on Shift 2 only when the day is still short', () => {
     const DAY = '2027-02-11' // A Thursday
     const person = (id, job, extra) => ({ id, name: id, job, employment: 'part', maxHours: 40, ...extra })
@@ -311,11 +327,6 @@ describe('candidatesFor', () => {
     expect(ids(best)).toEqual(['n'])
     expect(others.find((o) => o.person.id === 'h').reasons).toEqual(['would make 3 DSPs, no nurse'])
   })
-  it('treats a blank limit as up to 40 hours', () => {
-    const person = [{ id: 'a', name: 'A', job: 'dsp', employment: 'part', maxHours: null }]
-    const assignments = generateSchedule({ month: MONTH, staff: person, weekly: free(person) })
-    expect(weekHours(assignments, 'a', '2027-02-07')).toBe(40)
-  })
 })
 
 describe('posted schedule', () => {
@@ -358,7 +369,7 @@ describe('custom times', () => {
   const late = { s3: { b: { from: 24, to: 33 } } } // 12am to 9am
   const night = (ids, times) => ({ [FRI]: { s1: ['n2', 'c'], s2: ['d'], s3: ids, times } })
   const messages = (assignments) => findProblems({ month: MONTH, staff, weekly, offDates: {}, assignments })
-    .filter((p) => p.date === FRI && p.message.startsWith('Night')).map((p) => p.message)
+    .filter((p) => p.date === FRI && p.message.startsWith('Overnight')).map((p) => p.message)
 
   it('reads clock hours for a shift', () => {
     expect(pickTimes('s3', 0, 9)).toEqual({ from: 24, to: 33 })
@@ -378,8 +389,8 @@ describe('custom times', () => {
   })
   it('warns about only the hours nobody covers', () => {
     expect(messages(night(['n', 'a', 'b']))).toEqual([])
-    expect(messages(night(['n', 'a', 'b'], late))).toEqual(['Night: needs 1 more person 9pm–12am'])
-    expect(messages(night(['a', 'c', 'n'], { s3: { n: { from: 24, to: 33 } } }))).toEqual(['Night: needs a nurse 9pm–12am'])
+    expect(messages(night(['n', 'a', 'b'], late))).toEqual(['Overnight: needs 1 more person 9pm–12am'])
+    expect(messages(night(['a', 'c', 'n'], { s3: { n: { from: 24, to: 33 } } }))).toEqual(['Overnight: needs a nurse 9pm–12am'])
     // Someone else taking the first hours closes the gap, without counting as one too many
     expect(messages(night(['n', 'a', 'b', 'c'], { s3: { ...late.s3, c: { from: 21, to: 24 } } })).filter((m) => /needs|more/.test(m))).toEqual([])
   })

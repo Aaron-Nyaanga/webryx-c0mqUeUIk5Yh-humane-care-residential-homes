@@ -1,12 +1,16 @@
 // Helpers for showing a posted schedule: short names, row order and open spots.
-import { JOBS, SHIFTS, SHIFT_IDS, assignedTo, formatHour, formatTimes, hoursFor, openGaps, shiftsOf } from './rules'
+import { CHOICES, JOBS, SHIFTS, SHIFT_IDS, assignedTo, formatHour, formatTimes, hoursFor, openGaps, shiftsOf } from './rules'
 
 /** How each shift looks in the by-person view and the image. Letters, so it never relies on color alone. */
 export const SHIFT_STYLE = {
-  s1: { letter: 'D', name: 'Day', time: SHIFTS.s1.time, background: '#FDE9B8', color: '#5C3D00' },
-  s2: { letter: 'E', name: 'Evening', time: SHIFTS.s2.time, background: '#CDE8E5', color: '#1F4F4A' },
-  s3: { letter: 'N', name: 'Night', time: SHIFTS.s3.time, background: '#3B4A73', color: '#FFFFFF' },
+  s1: { letter: 'D', name: CHOICES.s1.name, time: SHIFTS.s1.time, background: '#FDE9B8', color: '#5C3D00' },
+  s2: { letter: 'E', name: CHOICES.s2.name, time: SHIFTS.s2.time, background: '#CDE8E5', color: '#1F4F4A' },
+  s3: { letter: 'O', name: CHOICES.s3.name, time: SHIFTS.s3.time, background: '#3B4A73', color: '#FFFFFF' },
 }
+
+/** What staff call a shift with these hours: 5pm to 12am is an Evening, 5pm to 9pm a Short Evening. */
+export const shiftName = (shift, times) =>
+  (Object.values(CHOICES).find((c) => c.shift === shift && c.from === times?.from && c.to === times?.to) ?? CHOICES[shift]).name
 
 const shorten = (name) => {
   const words = name.trim().split(/\s+/)

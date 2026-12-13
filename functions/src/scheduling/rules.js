@@ -18,11 +18,11 @@ export const SHIFT_IDS = Object.keys(SHIFTS)
  */
 export const CHOICES = {
   s1: { id: 's1', name: 'Day', time: '9am–9pm', shift: 's1', from: 9, to: 21, offset: 0 },
-  s2: { id: 's2', name: 'Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
-  s3: { id: 's3', name: 'Night', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
-  s4: { id: 's4', name: 'Short day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
-  s5: { id: 's5', name: 'Late evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
-  s6: { id: 's6', name: 'Early morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
+  s2: { id: 's2', name: 'Short Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
+  s3: { id: 's3', name: 'Overnight', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
+  s4: { id: 's4', name: 'Short Day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
+  s5: { id: 's5', name: 'Evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
+  s6: { id: 's6', name: 'Early Morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
 }
 export const CHOICE_IDS = Object.keys(CHOICES)
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -36,7 +36,7 @@ export const MIN_REST_HOURS = 10
 // Shifts 1 and 2 share one team of three; Shift 3 has its own.
 export const TEAMS = {
   day: { id: 'day', name: 'Day', shifts: ['s1', 's2'], from: 9, to: 21 },
-  night: { id: 'night', name: 'Night', shifts: ['s3'], from: 21, to: 33 },
+  night: { id: 'night', name: 'Overnight', shifts: ['s3'], from: 21, to: 33 },
 }
 export const teamOf = (shift) => (shift === 's3' ? TEAMS.night : TEAMS.day)
 
@@ -207,7 +207,7 @@ function describeHours(list, team) {
   return ` ${spans.map(formatTimes).join(' and ')}`
 }
 
-/** A blank limit means no personal limit; drafts still stop at 40 hours. */
+/** A blank limit means no personal limit, so 40 hours; drafts go past that only when nobody else can work. */
 export const maxHoursOf = (person) => Number(person.maxHours) || FULL_TIME_HOURS
 
 const pickedOn = (picks, date) => picks?.[date] ?? picks?.[weekday(date)] ?? []

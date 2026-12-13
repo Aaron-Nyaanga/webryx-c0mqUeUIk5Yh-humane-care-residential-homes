@@ -41,7 +41,7 @@ function drawHeading({ text }, month, postedAt, height) {
     const posted = postedAt.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
     text(`Posted ${posted}`, WIDTH - MARGIN, 60, { size: 17, bold: true, align: 'right' })
   }
-  text('Night shifts are listed on the day they start, even for someone who comes in after midnight.', MARGIN, height - 28, { size: 14, color: MUTED })
+  text('Overnight shifts are listed on the day they start, even for someone who comes in after midnight.', MARGIN, height - 28, { size: 14, color: MUTED })
   text('For staff only. Check the website for the latest version.', WIDTH - MARGIN, height - 28, { size: 14, color: MUTED, align: 'right' })
 }
 
