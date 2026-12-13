@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { generateSchedule } from './generate'
-import { needLabels, openNeeds, rosterOf } from './posted'
+import { SHIFT_KEY, boxLabel, needLabels, openNeeds, rosterOf } from './posted'
 import { candidatesFor } from './suggest'
 import { SHIFTS, SHIFT_IDS, addDays, assignedTo, breaksRest, datesIn, findProblems, formatHour, formatTimes, pickTimes, startDate, isAvailable, openSpots, shiftsFor, shiftsOf, shiftsThrough, timesFor, weekHours, weekStart } from './rules'
 
@@ -334,6 +334,11 @@ describe('posted schedule', () => {
     const people = { a: { name: 'Maria Santos', job: 'dsp' }, b: { name: 'Maria Silva', job: 'dsp' }, c: { name: 'Zoe Ann Park', job: 'nurse' }, d: { name: 'Cher', job: 'dsp' }, e: { name: 'Not Working', job: 'dsp' } }
     const assignments = { '2027-02-01': { s1: ['a', 'b'], s2: ['c'], s3: ['d'] }, '2027-02-03': { s2: ['b'] } }
     expect(rosterOf({ people, assignments }).map((p) => p.short)).toEqual(['Maria Silva', 'Cher', 'Maria Santos', 'Zoe P.'])
+  })
+  it('shows a letter for regular shifts and the hours on one line for the rest', () => {
+    expect(SHIFT_KEY.map((k) => boxLabel(k.shift, k.times))).toEqual(['D', '9–5', 'E', '5–12', 'N', '12–9'])
+    expect(SHIFT_KEY.map((k) => k.name)).toEqual(['Day', 'Short Day', 'Short Evening', 'Evening', 'Overnight', 'Early Morning'])
+    expect(boxLabel('s1', { from: 9.5, to: 14 })).toBe('9:30–2')
   })
   it('counts each open spot once and says who it needs', () => {
     const people = { n: { job: 'nurse' }, d: { job: 'dsp' } }

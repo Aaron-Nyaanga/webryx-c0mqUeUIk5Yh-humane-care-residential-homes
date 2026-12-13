@@ -2,28 +2,25 @@ import { useState } from 'react'
 import {
   DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, customTimes, datesIn, formatDate, formatTimes, weekStart, weekday,
 } from '../../scheduling/rules'
-import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftName, shiftOn, shortHour } from '../../scheduling/posted'
+import { SHIFT_KEY, SHIFT_STYLE, boxLabel, needCount, needLabels, openNeeds, rosterOf, shiftName, shiftOn } from '../../scheduling/posted'
 import { downloadSchedule, printSchedule } from '../../scheduling/image'
 import MyShifts from './MyShifts'
 import { Notice, inputClass, matchesSearch, quietButtonClass } from './ui'
 
 const VIEWS = { person: 'By person', day: 'By day' }
 
-/** The shift's letter, with the actual start and end below it when someone's hours are different. */
+/** The shift's letter, or the actual start and end when someone's hours are different. */
 function ShiftBadge({ shift, times }) {
-  const { letter, time, background, color } = SHIFT_STYLE[shift]
+  const { time, background, color } = SHIFT_STYLE[shift]
   const name = shiftName(shift, times)
   const hours = times ? formatTimes(times) : time
   return (
     <span
       title={`${name}, ${hours}`}
       style={{ background, color }}
-      className="relative flex flex-col items-center justify-center min-h-7 min-w-6 rounded font-bold text-xs"
+      className={`relative flex items-center justify-center min-h-7 min-w-6 rounded font-bold whitespace-nowrap ${times ? 'px-0.5 text-[11px] tracking-tight' : 'text-xs'}`}
     >
-      <span aria-hidden="true">{letter}</span>
-      {times && (
-        <span aria-hidden="true" className="text-[10px] leading-[11px] font-semibold text-center pb-0.5">{shortHour(times.from)}<br />{shortHour(times.to)}</span>
-      )}
+      <span aria-hidden="true">{boxLabel(shift, times)}</span>
       <span className="sr-only">{name}{times && `, ${hours}`}</span>
     </span>
   )
@@ -72,7 +69,9 @@ function ByPerson({ dates, week, people, published, staffId, today }) {
                 </th>
                 {dates.map((date) => (
                   <td key={date} className={`px-0.5 py-1 border-b border-gray-100 ${tint(date)} ${hide(date)}`}>
-                    {shiftOn(published.assignments, date, person.id).map((s) => <ShiftBadge key={s} shift={s} times={customTimes(published.assignments, date, s, person.id)} />)}
+                    <div className="grid gap-0.5">
+                      {shiftOn(published.assignments, date, person.id).map((s) => <ShiftBadge key={s} shift={s} times={customTimes(published.assignments, date, s, person.id)} />)}
+                    </div>
                   </td>
                 ))}
               </tr>
@@ -207,9 +206,9 @@ export default function PostedSchedule({ month, published, staffId, today }) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700 mb-3">
         {view === 'person' && (
           <ul className="flex flex-wrap gap-x-4 gap-y-1">
-            {SHIFT_IDS.map((s) => (
-              <li key={s} className="flex items-center gap-1.5">
-                <ShiftBadge shift={s} />{SHIFT_STYLE[s].name}, {SHIFTS[s].time}
+            {SHIFT_KEY.map(({ id, shift, name, time, times }) => (
+              <li key={id} className="flex items-center gap-1.5">
+                <ShiftBadge shift={shift} times={times} />{name}, {time}
               </li>
             ))}
           </ul>

@@ -1,6 +1,6 @@
 // Draws a posted month as a picture, for downloading or printing. Runs entirely in the browser.
 import { DAYS, JOBS, SHIFT_IDS, assignedTo, customTimes, datesIn, formatMonth, formatTimes, weekday } from './rules'
-import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from './posted'
+import { SHIFT_KEY, SHIFT_STYLE, boxLabel, needCount, needLabels, openNeeds, rosterOf, shiftOn } from './posted'
 
 const INK = '#1F2937'
 const MUTED = '#4B5563'
@@ -56,11 +56,13 @@ function drawByPerson(canvas, { month, published, postedAt, staffId }) {
   drawHeading(paint, month, postedAt, height)
 
   let x = MARGIN
-  for (const style of Object.values(SHIFT_STYLE)) {
-    box(x, 102, 26, 24, style.background)
-    text(style.letter, x + 13, 115, { bold: true, color: style.color, align: 'center' })
-    text(`${style.name}, ${style.time}`, x + 34, 115, { size: 15 })
-    x += 210
+  for (const { shift, name, time, times } of SHIFT_KEY) {
+    const { background, color } = SHIFT_STYLE[shift]
+    const wide = times ? 42 : 26
+    box(x, 102, wide, 24, background)
+    text(boxLabel(shift, times), x + wide / 2, 115, { size: times ? 13 : 15, bold: true, color, align: 'center' })
+    text(`${name}, ${time}`, x + wide + 8, 115, { size: 15 })
+    x += times ? 290 : 250
   }
 
   const nameWidth = 200
@@ -79,17 +81,15 @@ function drawByPerson(canvas, { month, published, postedAt, staffId }) {
     box(MARGIN, y - rowHeight / 2, WIDTH - 2 * MARGIN, 1, LINE)
     text(`${person.short} (${JOBS[person.job]})`, MARGIN + 4, y, { bold: mine, color: mine ? BRAND : INK, max: nameWidth - 10 })
     dates.forEach((date, i) => {
-      shiftOn(published.assignments, date, person.id).forEach((s) => {
-        box(left(i) + 3, y - 13, cell - 6, 26, SHIFT_STYLE[s].background)
+      // Two shifts in one day share the box's height
+      shiftOn(published.assignments, date, person.id).forEach((s, n, { length }) => {
+        const tall = 30 / length
+        const boxTop = y - 15 + n * tall
+        box(left(i) + 3, boxTop + 1, cell - 6, tall - 2, SHIFT_STYLE[s].background)
         const own = customTimes(published.assignments, date, s, person.id)
-        const style = { bold: true, color: SHIFT_STYLE[s].color, align: 'center', max: cell - 8 }
-        if (own) {
-          // Letter on the left, start and end on the right
-          const small = { ...style, size: 10, max: cell - 23 }
-          text(SHIFT_STYLE[s].letter, left(i) + 12, y + 1, style)
-          text(shortHour(own.from), left(i) + (cell + 15) / 2, y - 5, small)
-          text(shortHour(own.to), left(i) + (cell + 15) / 2, y + 7, small)
-        } else text(SHIFT_STYLE[s].letter, left(i) + cell / 2, y + 1, style)
+        text(boxLabel(s, own), left(i) + cell / 2, boxTop + tall / 2 + 1, {
+          size: length > 1 ? 11 : own ? 13 : 15, bold: true, color: SHIFT_STYLE[s].color, align: 'center', max: cell - 8,
+        })
       })
     })
   })
