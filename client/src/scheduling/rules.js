@@ -9,6 +9,22 @@ export const SHIFTS = {
   s3: { id: 's3', name: 'Shift 3', time: '9pm–9am', start: 21, hours: 12 },
 }
 export const SHIFT_IDS = Object.keys(SHIFTS)
+
+/**
+ * The shifts people can say they're able to work. The schedule itself only has s1 to s3, so s4 to s6
+ * are placed on one of those with their own hours. `from` and `to` count from midnight of the
+ * schedule's date. s6 is picked on the morning it happens but belongs to the night that began the
+ * day before, so its picked date is `offset` days after its schedule date.
+ */
+export const CHOICES = {
+  s1: { id: 's1', name: 'Day', time: '9am–9pm', shift: 's1', from: 9, to: 21, offset: 0 },
+  s2: { id: 's2', name: 'Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
+  s3: { id: 's3', name: 'Night', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
+  s4: { id: 's4', name: 'Short day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
+  s5: { id: 's5', name: 'Late evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
+  s6: { id: 's6', name: 'Early morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
+}
+export const CHOICE_IDS = Object.keys(CHOICES)
 export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const JOBS = { nurse: 'Nurse', dsp: 'DSP' }
 
@@ -194,8 +210,11 @@ function describeHours(list, team) {
 /** A blank limit means no personal limit; drafts still stop at 40 hours. */
 export const maxHoursOf = (person) => Number(person.maxHours) || FULL_TIME_HOURS
 
-export const isGuaranteed = (person, date, shift) =>
-  (person.guaranteed?.[weekday(date)] ?? []).includes(shift)
+const pickedOn = (picks, date) => picks?.[date] ?? picks?.[weekday(date)] ?? []
+
+/** True when one of CHOICES is guaranteed to someone on a schedule date. */
+export const isGuaranteed = (person, date, choice) =>
+  pickedOn(person.guaranteed, addDays(date, CHOICES[choice].offset)).includes(choice)
 
 /** True when someone picks their dates for that month. A month confirmed on a usual week keeps it. */
 export const picksDates = (usual, monthly) => Boolean(monthly ? monthly.dates : usual?.varies)
@@ -214,11 +233,34 @@ export function shiftsFor(person, usual, monthly) {
   return Object.fromEntries(DAYS.map((_, day) => [day, [...new Set([...(weekly[day] ?? []), ...(guaranteed[day] ?? [])])].sort()]))
 }
 
-/** `weekly` holds each person's `shiftsFor`. A date marked off always wins. */
-export function isAvailable(person, date, shift, weekly, offDates) {
-  if ((offDates[person.id] ?? []).includes(date)) return false
-  const own = weekly[person.id] ?? {}
-  return (own[date] ?? own[weekday(date)] ?? []).includes(shift)
+/** `shiftsFor`, plus the next month's first day, whose 12am shift is on this month's last night. */
+export const shiftsThrough = (person, usual, monthly, month, nextMonthly) => {
+  const first = `${addMonths(month, 1)}-01`
+  return { ...shiftsFor(person, usual, monthly), [first]: pickedOn(shiftsFor(person, usual, nextMonthly), first) }
+}
+
+/** True when someone said they can work one of CHOICES on a schedule date. A date marked off always wins. */
+export function hasPicked(person, date, choice, weekly, offDates) {
+  const day = addDays(date, CHOICES[choice].offset)
+  return !(offDates[person.id] ?? []).includes(day) && pickedOn(weekly[person.id], day).includes(choice)
+}
+
+/**
+ * True when someone can work these hours of a shift: they picked that shift, or one of the choices
+ * with its own hours that covers them. `weekly` holds each person's `shiftsFor`.
+ */
+export function isAvailable(person, date, shift, weekly, offDates, times = usualTimes(shift)) {
+  if ((offDates[person.id] ?? []).includes(startDate(date, times))) return false
+  return CHOICE_IDS.some((id) =>
+    (id === shift || (!SHIFTS[id] && CHOICES[id].from <= times.from && CHOICES[id].to >= times.to))
+    && hasPicked(person, date, id, weekly, offDates))
+}
+
+/** The hours someone picked for a shift when they aren't free for all of it, if any. */
+export function pickedTimes(person, date, shift, weekly, offDates) {
+  if (hasPicked(person, date, shift, weekly, offDates)) return undefined
+  const id = CHOICE_IDS.find((c) => !SHIFTS[c] && CHOICES[c].shift === shift && hasPicked(person, date, c, weekly, offDates))
+  return id && { from: CHOICES[id].from, to: CHOICES[id].to }
 }
 
 /**
@@ -239,7 +281,9 @@ export function findProblems({ month, assignments, staff, weekly, offDates }) {
       const open = TEAM_SIZE - ids.length
       const extra = { team: team.id }
       const { parts, custom } = coverage(assignments, date, team, (id) => byId[id]?.job)
-      if (custom) {
+      // Several people on Shift 2 can be right when Shift 1 is short
+      const extraEvening = team.id === 'day' && longShift.length < TEAM_SIZE - 1 && ids.length - longShift.length > 1
+      if (custom || extraEvening) {
         // Counting people isn't enough once someone works different hours, so look at each hour
         const noNurse = parts.filter((p) => p.noNurse)
         const others = openGaps(assignments, date, (id) => byId[id]?.job)
@@ -276,7 +320,7 @@ export function findProblems({ month, assignments, staff, weekly, offDates }) {
           add('inactive', date, `${label}: ${person?.name ?? 'Someone'} is no longer active`, { staffId: id, team: teamOf(shift).id })
           continue
         }
-        if (!isAvailable(person, date, shift, weekly, offDates)) {
+        if (!isAvailable(person, date, shift, weekly, offDates, timesFor(assignments, date, shift, id))) {
           add('unavailable', date, `${person.name} isn't available for ${label}`, { staffId: id, team: teamOf(shift).id })
         }
         if (breaksRest(assignments, id, date, shift)) {

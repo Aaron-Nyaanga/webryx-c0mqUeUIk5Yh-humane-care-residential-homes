@@ -1,6 +1,6 @@
 import {
   JOBS, SHIFT_IDS, SHIFTS, addMonths, assignedTo, customTimes, datesIn, findProblems, formatDate, formatTimes,
-  openSpots, picksDates, scheduleId, shiftsFor, timesFor, usualTimes,
+  openSpots, picksDates, scheduleId, shiftsFor, shiftsThrough, timesFor, usualTimes,
 } from '../scheduling/rules.js'
 import { candidatesFor, reasonsAgainst } from '../scheduling/suggest.js'
 import type { Clock } from './clock'
@@ -23,6 +23,9 @@ type Staff = {
   active: boolean
   hasAccess: boolean
 }
+
+/** `times` are the hours to add them for, which can be less than the whole gap. */
+type Fit = { person: Staff, hours: number, reasons: string[], times: { from: number, to: number } }
 
 const LIST_CAP = 500
 
@@ -108,10 +111,11 @@ async function loadStaff(store: Store): Promise<Staff[]> {
 async function loadContext(store: Store, month: string) {
   const previous = addMonths(month, -1) as string
   const next = addMonths(month, 1) as string
-  const [staff, availability, monthly, before, draft, after, posted, settings] = await Promise.all([
+  const [staff, availability, monthly, nextMonthly, before, draft, after, posted, settings] = await Promise.all([
     loadStaff(store),
     store.list('availability'),
     store.list('monthAvailability', { whereField: 'month', whereValue: month }),
+    store.list('monthAvailability', { whereField: 'month', whereValue: next }),
     store.get('schedules', scheduleId(previous) as string),
     store.get('schedules', scheduleId(month) as string),
     store.get('schedules', scheduleId(next) as string),
@@ -128,10 +132,13 @@ async function loadContext(store: Store, month: string) {
   }
   // By weekday, or by date for people who pick dates each month
   const weekly: Record<string, unknown> = {}
+  const workable: Record<string, unknown> = {} // `weekly` plus the 12am shift on this month's last night
   const pickers = new Set<string>()
+  const nextOf = new Map(nextMonthly.map((doc) => [doc.id.slice(month.length + 1), doc.data]))
   for (const person of staff) {
     const { id } = person
     weekly[id] = shiftsFor(person, usualOf.get(id), monthlyOf.get(id))
+    workable[id] = shiftsThrough(person, usualOf.get(id), monthlyOf.get(id), month, nextOf.get(id))
     if (picksDates(usualOf.get(id), monthlyOf.get(id))) pickers.add(id)
   }
   const draftAssignments = (draft?.assignments ?? {}) as Doc
@@ -146,6 +153,7 @@ async function loadContext(store: Store, month: string) {
     staff,
     staffById: new Map(staff.map((person) => [person.id, person])),
     weekly,
+    workable,
     pickers,
     monthlyOf,
     offDates,
@@ -174,7 +182,7 @@ function contextForRules(loaded: Awaited<ReturnType<typeof loadContext>>, assign
   return {
     assignments,
     staff: loaded.staff,
-    weekly: loaded.weekly,
+    weekly: loaded.workable,
     offDates: loaded.offDates,
     callOuts: loaded.callOuts,
   }
@@ -203,7 +211,7 @@ export async function getSchedule(store: Store, input: Record<string, unknown>, 
   const people = (loaded.posted?.people ?? {}) as Doc
   const problemSource = hasDraft ? loaded.merged : view
   const problems = (hasDraft || hasPosted)
-    ? (findProblems({ month, assignments: problemSource, staff: loaded.staff, weekly: loaded.weekly, offDates: loaded.offDates }) as Array<Doc>)
+    ? (findProblems({ month, assignments: problemSource, staff: loaded.staff, weekly: loaded.workable, offDates: loaded.offDates }) as Array<Doc>)
     : []
   const spots = (openSpots(month, view) as Spot[])
   const days = (datesIn(month) as string[]).filter((date) => !dateFilter || date === dateFilter).map((date) => ({
@@ -425,20 +433,18 @@ export async function suggestCoverage(store: Store, input: Record<string, unknow
   const assignments = loaded.draft ? loaded.merged : loaded.postedAssignments
   const result = candidatesFor(contextForRules(loaded, assignments), date, shift) as {
     gap: Spot | undefined
-    best: Array<{ person: Staff, hours: number, reasons: string[] }>
-    others: Array<{ person: Staff, hours: number, reasons: string[] }>
+    best: Fit[]
+    others: Fit[]
   }
-  const span = (result.gap ?? usualTimes(shift)) as { from: number, to: number }
-  const hoursAdded = span.to - span.from
-  const mapFit = (fit: { person: Staff, hours: number, reasons: string[] }, eligible: boolean) => ({
+  const mapFit = (fit: Fit, eligible: boolean) => ({
     staffId: fit.person.id,
     name: fit.person.name,
     job: fit.person.job,
     phone: fit.person.phone,
     shift,
-    from: span.from,
-    to: span.to,
-    hoursAdded,
+    from: fit.times.from,
+    to: fit.times.to,
+    hoursAdded: fit.times.to - fit.times.from,
     hoursThisWeek: fit.hours,
     eligible,
     reasons: fit.reasons,

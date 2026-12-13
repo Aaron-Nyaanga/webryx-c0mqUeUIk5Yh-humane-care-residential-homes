@@ -7,7 +7,7 @@ import {
 } from '../../scheduling/rules'
 import ShiftCalendar from './ShiftCalendar'
 import WeekGrid from './WeekGrid'
-import { MonthPicker, Notice, buttonClass, cardClass } from './ui'
+import { MonthPicker, Notice, buttonClass, cardClass, overlapsIn } from './ui'
 
 const anyShifts = (value) => Object.values(value ?? {}).some((shifts) => shifts.length)
 
@@ -87,8 +87,8 @@ export default function AvailabilityEditor({ staffId, isManager = false }) {
   // Everyone starts with picking dates, unless they already saved a usual week
   const varies = picked ?? usual?.varies ?? !anyShifts(usual?.weekly)
   const hasUsual = !usual?.varies && anyShifts(shiftsFor(person ?? {}, usual, null))
-  // Weeks saved before could have both
-  const overlaps = DAYS.filter((_, day) => ['s1', 's2'].every((s) => weekly[day]?.includes(s)))
+  // Weeks saved before could have overlapping shifts
+  const overlaps = DAYS.filter((_, day) => overlapsIn(weekly[day] ?? []).length)
   const confirmed = Boolean(monthly) && Boolean(monthly.dates) === varies
   let hint = varies ? 'Not saved yet.' : 'Not confirmed yet.'
   if (!varies && !hasUsual) hint = 'Save a usual week first.'
@@ -146,7 +146,7 @@ export default function AvailabilityEditor({ staffId, isManager = false }) {
             </p>
             <WeekGrid label="Usual week" value={weekly} onChange={setWeekly} />
             {overlaps.length > 0 && (
-              <p className="text-sm text-red-700 mt-3">Shift 1 and Shift 2 overlap. Choose one for {overlaps.join(', ')}.</p>
+              <p className="text-sm text-red-700 mt-3">Some shifts overlap. Choose one of them for {overlaps.join(', ')}.</p>
             )}
             <button type="button" className={`${buttonClass} mt-4`} disabled={busy || overlaps.length > 0} onClick={saveUsual}>
               Save usual week

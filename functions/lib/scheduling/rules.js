@@ -2,14 +2,16 @@
 // Scheduling rules shared by the draft generator, the manager screens and the staff portal.
 // Dates are 'YYYY-MM-DD' strings and months 'YYYY-MM', so time zones can't shift a day.
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.openSpots = exports.picksDates = exports.isGuaranteed = exports.maxHoursOf = exports.workingAround = exports.startDate = exports.formatTimes = exports.formatHour = exports.hoursFor = exports.timesFor = exports.customTimes = exports.usualTimes = exports.assignedTo = exports.scheduleId = exports.formatDate = exports.formatMonth = exports.currentMonth = exports.datesIn = exports.addMonths = exports.weekStart = exports.weekday = exports.addDays = exports.teamOf = exports.TEAMS = exports.MIN_REST_HOURS = exports.OVERTIME_AFTER = exports.FULL_TIME_HOURS = exports.TEAM_SIZE = exports.JOBS = exports.DAYS = exports.SHIFT_IDS = exports.SHIFTS = exports.HOME_ID = void 0;
+exports.openSpots = exports.shiftsThrough = exports.picksDates = exports.isGuaranteed = exports.maxHoursOf = exports.workingAround = exports.startDate = exports.formatTimes = exports.formatHour = exports.hoursFor = exports.timesFor = exports.customTimes = exports.usualTimes = exports.assignedTo = exports.scheduleId = exports.formatDate = exports.formatMonth = exports.currentMonth = exports.datesIn = exports.addMonths = exports.weekStart = exports.weekday = exports.addDays = exports.teamOf = exports.TEAMS = exports.MIN_REST_HOURS = exports.OVERTIME_AFTER = exports.FULL_TIME_HOURS = exports.TEAM_SIZE = exports.JOBS = exports.DAYS = exports.CHOICE_IDS = exports.CHOICES = exports.SHIFT_IDS = exports.SHIFTS = exports.HOME_ID = void 0;
 exports.pickTimes = pickTimes;
 exports.shiftsOf = shiftsOf;
 exports.weekHours = weekHours;
 exports.breaksRest = breaksRest;
 exports.openGaps = openGaps;
 exports.shiftsFor = shiftsFor;
+exports.hasPicked = hasPicked;
 exports.isAvailable = isAvailable;
+exports.pickedTimes = pickedTimes;
 exports.findProblems = findProblems;
 exports.HOME_ID = 'home1'; // One home for now; every schedule record already carries its home.
 exports.SHIFTS = {
@@ -18,6 +20,21 @@ exports.SHIFTS = {
     s3: { id: 's3', name: 'Shift 3', time: '9pm–9am', start: 21, hours: 12 },
 };
 exports.SHIFT_IDS = Object.keys(exports.SHIFTS);
+/**
+ * The shifts people can say they're able to work. The schedule itself only has s1 to s3, so s4 to s6
+ * are placed on one of those with their own hours. `from` and `to` count from midnight of the
+ * schedule's date. s6 is picked on the morning it happens but belongs to the night that began the
+ * day before, so its picked date is `offset` days after its schedule date.
+ */
+exports.CHOICES = {
+    s1: { id: 's1', name: 'Day', time: '9am–9pm', shift: 's1', from: 9, to: 21, offset: 0 },
+    s2: { id: 's2', name: 'Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
+    s3: { id: 's3', name: 'Night', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
+    s4: { id: 's4', name: 'Short day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
+    s5: { id: 's5', name: 'Late evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
+    s6: { id: 's6', name: 'Early morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
+};
+exports.CHOICE_IDS = Object.keys(exports.CHOICES);
 exports.DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 exports.JOBS = { nurse: 'Nurse', dsp: 'DSP' };
 exports.TEAM_SIZE = 3; // Shifts 1 + 2 together, and Shift 3
@@ -216,7 +233,9 @@ function describeHours(list, team) {
 /** A blank limit means no personal limit; drafts still stop at 40 hours. */
 const maxHoursOf = (person) => Number(person.maxHours) || exports.FULL_TIME_HOURS;
 exports.maxHoursOf = maxHoursOf;
-const isGuaranteed = (person, date, shift) => { var _a, _b; return ((_b = (_a = person.guaranteed) === null || _a === void 0 ? void 0 : _a[(0, exports.weekday)(date)]) !== null && _b !== void 0 ? _b : []).includes(shift); };
+const pickedOn = (picks, date) => { var _a, _b; return (_b = (_a = picks === null || picks === void 0 ? void 0 : picks[date]) !== null && _a !== void 0 ? _a : picks === null || picks === void 0 ? void 0 : picks[(0, exports.weekday)(date)]) !== null && _b !== void 0 ? _b : []; };
+/** True when one of CHOICES is guaranteed to someone on a schedule date. */
+const isGuaranteed = (person, date, choice) => pickedOn(person.guaranteed, (0, exports.addDays)(date, exports.CHOICES[choice].offset)).includes(choice);
 exports.isGuaranteed = isGuaranteed;
 /** True when someone picks their dates for that month. A month confirmed on a usual week keeps it. */
 const picksDates = (usual, monthly) => Boolean(monthly ? monthly.dates : usual === null || usual === void 0 ? void 0 : usual.varies);
@@ -237,13 +256,35 @@ function shiftsFor(person, usual, monthly) {
     // Weeks saved before `varies` existed left guaranteed shifts out, so add them
     return Object.fromEntries(exports.DAYS.map((_, day) => { var _a, _b; return [day, [...new Set([...((_a = weekly[day]) !== null && _a !== void 0 ? _a : []), ...((_b = guaranteed[day]) !== null && _b !== void 0 ? _b : [])])].sort()]; }));
 }
-/** `weekly` holds each person's `shiftsFor`. A date marked off always wins. */
-function isAvailable(person, date, shift, weekly, offDates) {
-    var _a, _b, _c, _d;
-    if (((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes(date))
+/** `shiftsFor`, plus the next month's first day, whose 12am shift is on this month's last night. */
+const shiftsThrough = (person, usual, monthly, month, nextMonthly) => {
+    const first = `${(0, exports.addMonths)(month, 1)}-01`;
+    return Object.assign(Object.assign({}, shiftsFor(person, usual, monthly)), { [first]: pickedOn(shiftsFor(person, usual, nextMonthly), first) });
+};
+exports.shiftsThrough = shiftsThrough;
+/** True when someone said they can work one of CHOICES on a schedule date. A date marked off always wins. */
+function hasPicked(person, date, choice, weekly, offDates) {
+    var _a;
+    const day = (0, exports.addDays)(date, exports.CHOICES[choice].offset);
+    return !((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes(day) && pickedOn(weekly[person.id], day).includes(choice);
+}
+/**
+ * True when someone can work these hours of a shift: they picked that shift, or one of the choices
+ * with its own hours that covers them. `weekly` holds each person's `shiftsFor`.
+ */
+function isAvailable(person, date, shift, weekly, offDates, times = (0, exports.usualTimes)(shift)) {
+    var _a;
+    if (((_a = offDates[person.id]) !== null && _a !== void 0 ? _a : []).includes((0, exports.startDate)(date, times)))
         return false;
-    const own = (_b = weekly[person.id]) !== null && _b !== void 0 ? _b : {};
-    return ((_d = (_c = own[date]) !== null && _c !== void 0 ? _c : own[(0, exports.weekday)(date)]) !== null && _d !== void 0 ? _d : []).includes(shift);
+    return exports.CHOICE_IDS.some((id) => (id === shift || (!exports.SHIFTS[id] && exports.CHOICES[id].from <= times.from && exports.CHOICES[id].to >= times.to))
+        && hasPicked(person, date, id, weekly, offDates));
+}
+/** The hours someone picked for a shift when they aren't free for all of it, if any. */
+function pickedTimes(person, date, shift, weekly, offDates) {
+    if (hasPicked(person, date, shift, weekly, offDates))
+        return undefined;
+    const id = exports.CHOICE_IDS.find((c) => !exports.SHIFTS[c] && exports.CHOICES[c].shift === shift && hasPicked(person, date, c, weekly, offDates));
+    return id && { from: exports.CHOICES[id].from, to: exports.CHOICES[id].to };
 }
 /**
  * Everything a manager should look at before approving.
@@ -263,7 +304,9 @@ function findProblems({ month, assignments, staff, weekly, offDates }) {
             const open = exports.TEAM_SIZE - ids.length;
             const extra = { team: team.id };
             const { parts, custom } = coverage(assignments, date, team, (id) => { var _a; return (_a = byId[id]) === null || _a === void 0 ? void 0 : _a.job; });
-            if (custom) {
+            // Several people on Shift 2 can be right when Shift 1 is short
+            const extraEvening = team.id === 'day' && longShift.length < exports.TEAM_SIZE - 1 && ids.length - longShift.length > 1;
+            if (custom || extraEvening) {
                 // Counting people isn't enough once someone works different hours, so look at each hour
                 const noNurse = parts.filter((p) => p.noNurse);
                 const others = openGaps(assignments, date, (id) => { var _a; return (_a = byId[id]) === null || _a === void 0 ? void 0 : _a.job; })
@@ -308,7 +351,7 @@ function findProblems({ month, assignments, staff, weekly, offDates }) {
                     add('inactive', date, `${label}: ${(_a = person === null || person === void 0 ? void 0 : person.name) !== null && _a !== void 0 ? _a : 'Someone'} is no longer active`, { staffId: id, team: (0, exports.teamOf)(shift).id });
                     continue;
                 }
-                if (!isAvailable(person, date, shift, weekly, offDates)) {
+                if (!isAvailable(person, date, shift, weekly, offDates, (0, exports.timesFor)(assignments, date, shift, id))) {
                     add('unavailable', date, `${person.name} isn't available for ${label}`, { staffId: id, team: (0, exports.teamOf)(shift).id });
                 }
                 if (breaksRest(assignments, id, date, shift)) {

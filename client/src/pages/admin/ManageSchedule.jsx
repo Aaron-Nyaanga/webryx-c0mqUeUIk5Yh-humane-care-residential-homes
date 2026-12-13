@@ -9,7 +9,7 @@ import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
 import { reasonsAgainst } from '../../scheduling/suggest'
 import {
   HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
-  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, shiftsFor, timesFor, usualTimes,
+  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, shiftsThrough, startDate, timesFor, usualTimes,
 } from '../../scheduling/rules'
 import { sentAt } from '../../components/scheduling/CallOutAlerts'
 import HoursTable from '../../components/scheduling/HoursTable'
@@ -69,6 +69,7 @@ export default function ManageSchedule({ start }) {
   const staff = useList('staff')
   const usual = useList('availability')
   const monthly = useList('monthAvailability', 'month', month)
+  const nextMonthly = useList('monthAvailability', 'month', addMonths(month, 1))
   const requests = useList('shiftRequests', 'month', month)
   const callOutRequests = useList('callOutRequests', 'month', month)
   const schedule = useRecord('schedules', scheduleId(month))
@@ -84,20 +85,22 @@ export default function ManageSchedule({ start }) {
   const [personId, setPersonId] = useState('')
   const panelRef = useRef(null)
 
-  const ready = [staff, usual, monthly, requests, callOutRequests, schedule, before, after, published].every((x) => x !== undefined)
+  const ready = [staff, usual, monthly, nextMonthly, requests, callOutRequests, schedule, before, after, published].every((x) => x !== undefined)
   const existing = useMemo(
     () => ({ ...(before?.assignments ?? {}), ...(after?.assignments ?? {}) }),
     [before, after]
   )
   const usualOf = useMemo(() => Object.fromEntries((usual ?? []).map((u) => [u.id, u])), [usual])
   const weekly = useMemo(() => {
-    const monthlyOf = Object.fromEntries((monthly ?? []).map((m) => [m.staffId, m]))
-    return Object.fromEntries((staff ?? []).map((p) => [p.id, shiftsFor(p, usualOf[p.id], monthlyOf[p.id])]))
-  }, [staff, usualOf, monthly])
-  const offDates = useMemo(
-    () => Object.fromEntries((monthly ?? []).map((m) => [m.staffId, m.offDates ?? []])),
-    [monthly]
-  )
+    const byStaff = (list) => Object.fromEntries((list ?? []).map((m) => [m.staffId, m]))
+    const [now, later] = [byStaff(monthly), byStaff(nextMonthly)]
+    return Object.fromEntries((staff ?? []).map((p) => [p.id, shiftsThrough(p, usualOf[p.id], now[p.id], month, later[p.id])]))
+  }, [staff, usualOf, monthly, nextMonthly, month])
+  const offDates = useMemo(() => {
+    const off = {}
+    for (const m of [...(monthly ?? []), ...(nextMonthly ?? [])]) (off[m.staffId] ??= []).push(...(m.offDates ?? []))
+    return off
+  }, [monthly, nextMonthly])
   const callOuts = useMemo(() => Object.values(schedule?.callOuts ?? {}), [schedule])
   const assignments = useMemo(() => ({ ...existing, ...(schedule?.assignments ?? {}) }), [existing, schedule])
   const problems = useMemo(
@@ -126,7 +129,7 @@ export default function ManageSchedule({ start }) {
   }
 
   const active = (staff ?? []).filter((p) => p.active !== false)
-  const unconfirmed = active.filter((p) => !(p.id in offDates))
+  const unconfirmed = active.filter((p) => !(monthly ?? []).some((m) => m.staffId === p.id))
   const hasShifts = (p) => !usualOf[p.id]?.varies && Object.values(usualOf[p.id]?.weekly ?? {}).some((shifts) => shifts.length)
   const waiting = [
     { people: unconfirmed.filter((p) => !hasShifts(p)), text: (n) => `No availability yet for ${n}. A draft gives them only guaranteed shifts` },
@@ -137,7 +140,7 @@ export default function ManageSchedule({ start }) {
   const createDraft = () => {
     // A new draft keeps the call-out history and doesn't book those people that day
     const away = { ...offDates }
-    for (const c of callOuts) away[c.staffId] = [...(away[c.staffId] ?? []), c.date]
+    for (const c of callOuts) away[c.staffId] = [...(away[c.staffId] ?? []), startDate(c.date, c.times ?? usualTimes(c.shift))]
     if (schedule && !window.confirm(`Replace the ${formatMonth(month)} draft? Changes you made by hand will be lost.`)) return
     act(
       () =>
