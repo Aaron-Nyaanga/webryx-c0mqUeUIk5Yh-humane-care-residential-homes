@@ -4,10 +4,10 @@ import { pickShift } from './ui'
 
 const STYLES = {
   s1: { short: 'Day', color: 'bg-[#f6c453] text-[#4a3200]' },
-  s2: { short: 'Eve', color: 'bg-[#e58a6b] text-[#3d1407]' },
-  s3: { short: 'Night', color: 'bg-[#34487a] text-white' },
+  s2: { short: '5–9', color: 'bg-[#e58a6b] text-[#3d1407]' },
+  s3: { short: 'O/N', color: 'bg-[#34487a] text-white' },
   s4: { short: '9–5', color: 'bg-[#fbe7ae] text-[#4a3200]' },
-  s5: { short: '5–12', color: 'bg-[#7d4a78] text-white' },
+  s5: { short: 'Eve', color: 'bg-[#7d4a78] text-white' },
   s6: { short: '12–9', color: 'bg-[#b9d3f0] text-[#14294d]' },
 }
 

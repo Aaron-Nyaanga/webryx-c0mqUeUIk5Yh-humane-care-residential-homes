@@ -17,9 +17,9 @@ const partsIn = ({ from, to }) => [...PARTS.keys()].filter((i) => PARTS[i].from 
 const PARTS_OF = Object.fromEntries(CHOICE_IDS.map((id) => [id, partsIn(CHOICES[id])]))
 
 /**
- * Builds a draft month. It never schedules overtime or ignores availability. It breaks rest
- * rules only for spots nobody else can take, with as few shifts in a row as possible, and
- * findProblems flags those. Anything it still can't fill is left open for a manager.
+ * Builds a draft month. It never ignores availability or a limit set for one person. It breaks rest
+ * rules, and then goes into overtime, only for spots nobody else can take, and findProblems flags
+ * both. Anything it still can't fill is left open for a manager.
  * Everything in CHOICES is treated alike: whoever picked one can fill any hours still short.
  *
  * `existing` holds neighbouring months' assignments, so weeks that cross a month are counted.
@@ -66,12 +66,15 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     return last - first + 1
   }
 
-  let backToBack = false // Turned on for the last steps only
+  // Turned on for the last steps only
+  let backToBack = false
+  let overtime = false
+  const limitOf = (person) => (overtime ? Number(person.maxHours) || Infinity : Math.min(maxHoursOf(person), OVERTIME_AFTER))
   const canWork = (person, date, choice) => {
     const { shift, from, to } = CHOICES[choice]
     return hasPicked(person, date, choice, weekly, offDates) &&
       !assignedTo(all, date, shift).includes(person.id) &&
-      weekHours(all, person.id, date) + to - from <= Math.min(maxHoursOf(person), OVERTIME_AFTER) &&
+      weekHours(all, person.id, date) + to - from <= limitOf(person) &&
       !breaksRest(all, person.id, date, shift, { from, to }, backToBack ? 0 : MIN_REST_HOURS)
   }
 
@@ -99,7 +102,8 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   const rank = (person, date, choice) => {
     const hours = weekHours(all, person.id, date)
     const needsHours = person.employment === 'full' && hours < FULL_TIME_HOURS
-    return [backToBack ? shiftsInARow(person, date, choice) : 0, needsHours ? 0 : 1, switches(person, date, choice) ? 1 : 0, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
+    const extra = Math.max(0, hours + CHOICES[choice].to - CHOICES[choice].from - OVERTIME_AFTER) // The least overtime goes first
+    return [extra, backToBack ? shiftsInARow(person, date, choice) : 0, needsHours ? 0 : 1, switches(person, date, choice) ? 1 : 0, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
   }
   const compare = (a, b) => {
     for (let i = 0; i < a.length; i++) {
@@ -194,9 +198,11 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   }
 
   const weeks = [...new Set(dates.map(weekStart))].map((start) => dates.filter((d) => weekStart(d) === start))
-  // 7. Once the whole month is filled, the same again for people who wouldn't get their full rest.
-  for (const tired of [false, true]) {
+  // 7. Once the whole month is filled, the same again for people who wouldn't get their full rest,
+  //    then for people who would go into overtime, then for both.
+  for (const [tired, over] of [[false, false], [true, false], [false, true], [true, true]]) {
     backToBack = tired
+    overtime = over
     weeks.forEach(fillWeek)
     weeks.forEach(fillShort)
   }

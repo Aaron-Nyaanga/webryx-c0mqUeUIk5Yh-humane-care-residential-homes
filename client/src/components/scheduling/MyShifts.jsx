@@ -3,7 +3,7 @@ import { deleteDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { appDoc } from '../../firebase/config'
 import { useList, useRecord } from '../../scheduling/data'
 import { formatDate, formatTimes, shiftsOf, startDate, timesFor } from '../../scheduling/rules'
-import { SHIFT_STYLE, hoursOf } from '../../scheduling/posted'
+import { hoursOf, shiftName } from '../../scheduling/posted'
 import { Notice, PhoneLink, buttonClass, cardClass, quietButtonClass } from './ui'
 
 const CALL_WITHIN_HOURS = 12
@@ -101,7 +101,7 @@ export default function MyShifts({ month, published, staffId }) {
       {next && callOut(next)}
       {confirmed.map((r) => (
         <p key={r.id} className="text-sm text-green-800 mt-1">
-          Call-out confirmed: {formatDate(r.date)}, {SHIFT_STYLE[r.shift].name.toLowerCase()} shift. You&apos;re off.
+          Call-out confirmed: {formatDate(r.date)}, {{ s1: 'day', s2: 'evening', s3: 'overnight' }[r.shift]} shift. You&apos;re off.
         </p>
       ))}
       {mine.length > 0 && (
@@ -112,7 +112,7 @@ export default function MyShifts({ month, published, staffId }) {
               <li key={s.key} className="border-b border-gray-100 py-2">
                 <div className="flex justify-between">
                   <strong>{formatDate(s.starts)}</strong>
-                  <span>{SHIFT_STYLE[s.shift].name}, {formatTimes(s.times)}</span>
+                  <span>{shiftName(s.shift, s.times)}, {formatTimes(s.times)}</span>
                 </div>
                 {s !== next && callOut(s)}
               </li>

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import {
   DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, customTimes, datesIn, formatDate, formatTimes, weekStart, weekday,
 } from '../../scheduling/rules'
-import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from '../../scheduling/posted'
+import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftName, shiftOn, shortHour } from '../../scheduling/posted'
 import { downloadSchedule, printSchedule } from '../../scheduling/image'
 import MyShifts from './MyShifts'
 import { Notice, inputClass, matchesSearch, quietButtonClass } from './ui'
@@ -11,7 +11,8 @@ const VIEWS = { person: 'By person', day: 'By day' }
 
 /** The shift's letter, with the actual start and end below it when someone's hours are different. */
 function ShiftBadge({ shift, times }) {
-  const { letter, name, time, background, color } = SHIFT_STYLE[shift]
+  const { letter, time, background, color } = SHIFT_STYLE[shift]
+  const name = shiftName(shift, times)
   const hours = times ? formatTimes(times) : time
   return (
     <span
@@ -227,7 +228,7 @@ export default function PostedSchedule({ month, published, staffId, today }) {
       ) : (
         <ByDay dates={dates} week={week} people={people} published={published} staffId={staffId} today={today} search={search.trim()} />
       )}
-      <p className="text-xs text-gray-500 mt-2">Night shifts are listed on the day they start, even for someone who comes in after midnight. Times in a box mean different hours than usual.</p>
+      <p className="text-xs text-gray-500 mt-2">Overnight shifts are listed on the day they start, even for someone who comes in after midnight. Times in a box mean different hours than usual.</p>
     </div>
   )
 }

@@ -284,6 +284,8 @@ export default function ManageSchedule({ start }) {
   const problemsFor = (date, team) => byDay[`${date}/${team}`] ?? []
   const teamIds = Object.keys(TEAMS)
   const totalShifts = datesIn(month).length * teamIds.length
+  const overtime = problems.filter((p) => p.type === 'overtime')
+  const overtimePeople = new Set(overtime.map((p) => p.staffId)).size
   const countOf = (type) => problems.filter((p) => p.type === type).length
 
   const selectDay = (date) => {
@@ -415,6 +417,23 @@ export default function ManageSchedule({ start }) {
                 </button>
                 <button type="button" className={quietButtonClass} onClick={() => setApproving(false)}>Cancel</button>
               </div>
+            </section>
+          )}
+
+          {schedule && overtime.length > 0 && (
+            <section role="alert" className={`${cardClass} mb-5 !border-red-700 !bg-red-50`}>
+              <h3 className="font-semibold text-red-800">
+                Overtime in this {published && !changed ? 'schedule' : 'draft'}: {overtimePeople} {overtimePeople === 1 ? 'person' : 'people'}
+              </h3>
+              <p className="text-sm text-gray-700">A draft uses overtime only when nobody else can work. Change any you don&apos;t want.</p>
+              <ul className="mt-2 max-h-64 overflow-y-auto divide-y divide-red-200 text-sm text-gray-800">
+                {overtime.map((p) => (
+                  <li key={`${p.staffId}/${p.date}`} className="flex flex-wrap items-center justify-between gap-x-3 py-1.5">
+                    {p.message}
+                    <button type="button" className="text-red-800 font-semibold underline py-1" aria-label={`Show shifts for ${nameOf(p.staffId)}`} onClick={() => setPersonId(p.staffId)}>Show shifts</button>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 

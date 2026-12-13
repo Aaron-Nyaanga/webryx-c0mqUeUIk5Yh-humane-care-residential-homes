@@ -28,11 +28,11 @@ exports.SHIFT_IDS = Object.keys(exports.SHIFTS);
  */
 exports.CHOICES = {
     s1: { id: 's1', name: 'Day', time: '9am–9pm', shift: 's1', from: 9, to: 21, offset: 0 },
-    s2: { id: 's2', name: 'Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
-    s3: { id: 's3', name: 'Night', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
-    s4: { id: 's4', name: 'Short day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
-    s5: { id: 's5', name: 'Late evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
-    s6: { id: 's6', name: 'Early morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
+    s2: { id: 's2', name: 'Short Evening', time: '5pm–9pm', shift: 's2', from: 17, to: 21, offset: 0 },
+    s3: { id: 's3', name: 'Overnight', time: '9pm–9am', shift: 's3', from: 21, to: 33, offset: 0 },
+    s4: { id: 's4', name: 'Short Day', time: '9am–5pm', shift: 's1', from: 9, to: 17, offset: 0 },
+    s5: { id: 's5', name: 'Evening', time: '5pm–12am', shift: 's2', from: 17, to: 24, offset: 0 },
+    s6: { id: 's6', name: 'Early Morning', time: '12am–9am', shift: 's3', from: 24, to: 33, offset: 1 },
 };
 exports.CHOICE_IDS = Object.keys(exports.CHOICES);
 exports.DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -44,7 +44,7 @@ exports.MIN_REST_HOURS = 10;
 // Shifts 1 and 2 share one team of three; Shift 3 has its own.
 exports.TEAMS = {
     day: { id: 'day', name: 'Day', shifts: ['s1', 's2'], from: 9, to: 21 },
-    night: { id: 'night', name: 'Night', shifts: ['s3'], from: 21, to: 33 },
+    night: { id: 'night', name: 'Overnight', shifts: ['s3'], from: 21, to: 33 },
 };
 const teamOf = (shift) => (shift === 's3' ? exports.TEAMS.night : exports.TEAMS.day);
 exports.teamOf = teamOf;
@@ -230,7 +230,7 @@ function describeHours(list, team) {
         return '';
     return ` ${spans.map(exports.formatTimes).join(' and ')}`;
 }
-/** A blank limit means no personal limit; drafts still stop at 40 hours. */
+/** A blank limit means no personal limit, so 40 hours; drafts go past that only when nobody else can work. */
 const maxHoursOf = (person) => Number(person.maxHours) || exports.FULL_TIME_HOURS;
 exports.maxHoursOf = maxHoursOf;
 const pickedOn = (picks, date) => { var _a, _b; return (_b = (_a = picks === null || picks === void 0 ? void 0 : picks[date]) !== null && _a !== void 0 ? _a : picks === null || picks === void 0 ? void 0 : picks[(0, exports.weekday)(date)]) !== null && _b !== void 0 ? _b : []; };

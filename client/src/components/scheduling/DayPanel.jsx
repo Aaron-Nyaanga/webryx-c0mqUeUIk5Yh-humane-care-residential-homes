@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  JOBS, SHIFTS, SHIFT_IDS, assignedTo, customTimes, formatDate, formatTimes, maxHoursOf, startDate, timesFor, usualTimes,
+  JOBS, OVERTIME_AFTER, SHIFTS, SHIFT_IDS, assignedTo, customTimes, formatDate, formatTimes, maxHoursOf, startDate, timesFor, usualTimes, weekHours,
 } from '../../scheduling/rules'
 import { candidatesFor } from '../../scheduling/suggest'
 import TimesEditor from './TimesEditor'
@@ -100,6 +100,7 @@ export default function DayPanel({ date, context, problems, busy, onChange, canC
                 const name = byId[id]?.name ?? 'Unknown'
                 const own = timesFor(context.assignments, date, shift, id)
                 const key = `${shift}/${id}`
+                const week = weekHours(context.assignments, id, date)
                 return (
                   <li key={id}>
                     <div className={`rounded-md pl-2 ${byId[id]?.job === 'nurse' ? 'bg-[#387A74] text-white' : 'bg-gray-100 text-gray-800'}`}>
@@ -118,6 +119,9 @@ export default function DayPanel({ date, context, problems, busy, onChange, canC
                         <p className="text-xs font-semibold">
                           {formatTimes(own)}{own.from >= 24 && `, starts ${formatDate(startDate(date, own))}`}
                         </p>
+                      )}
+                      {week > OVERTIME_AFTER && (
+                        <p className="w-fit rounded bg-red-100 px-1.5 py-0.5 text-xs font-semibold text-red-800">Overtime: {week} hours this week</p>
                       )}
                       <div className="flex gap-4">
                         <button type="button" className={linkClass} aria-label={`Change hours for ${name}`} onClick={() => setEditing(editing === key ? null : key)}>
