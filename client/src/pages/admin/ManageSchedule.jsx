@@ -24,7 +24,7 @@ const PROBLEM_NAMES = {
   extra: 'Too many people',
   overtime: 'Overtime',
   limit: 'Over weekly limit',
-  rest: 'Not enough rest',
+  rest: 'Back to back, not enough rest',
   unavailable: 'Not available',
   allNurses: 'All nurses',
   inactive: 'No longer active',
