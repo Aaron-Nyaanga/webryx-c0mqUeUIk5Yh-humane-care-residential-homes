@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { deleteDoc, serverTimestamp, setDoc } from 'firebase/firestore'
 import { appDoc } from '../../firebase/config'
 import { useAuth } from '../../context/AuthContext'
 import usePageTitle from '../../hooks/usePageTitle'
 import { useList, useRecord } from '../../scheduling/data'
 import {
-  JOBS, SHIFTS, SHIFT_IDS, assignedTo, currentMonth, datesIn, formatDate, formatMonth, openSpots, scheduleId, shiftsOf,
+  SHIFTS, SHIFT_IDS, assignedTo, currentMonth, formatDate, formatMonth, openSpots, scheduleId,
 } from '../../scheduling/rules'
+import { needLabels, openNeeds } from '../../scheduling/posted'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
+import PostedSchedule from '../../components/scheduling/PostedSchedule'
 import { MonthPicker, Notice, cardClass, quietButtonClass } from '../../components/scheduling/ui'
 
 const TABS = ['Schedule', 'My availability', 'Open shifts']
@@ -16,49 +18,6 @@ const STATUS = { pending: 'Waiting for a manager', approved: 'Approved', decline
 const today = () => {
   const now = new Date()
   return `${currentMonth(now)}-${String(now.getDate()).padStart(2, '0')}`
-}
-
-function Schedule({ month, published, staffId }) {
-  const mine = staffId ? shiftsOf(published.assignments, staffId) : []
-  const hours = mine.reduce((sum, s) => sum + SHIFTS[s.shift].hours, 0)
-  return (
-    <>
-      {staffId && (
-        <section className={`${cardClass} mb-5`}>
-          <h3 className="font-semibold text-gray-800 mb-2">My shifts ({mine.length}, {hours} hours)</h3>
-          {!mine.length && <p className="text-sm text-gray-600">You have no shifts this month.</p>}
-          <ul className="text-sm text-gray-800 grid sm:grid-cols-2 gap-x-8">
-            {mine.map(({ date, shift }) => (
-              <li key={date + shift} className="flex justify-between border-b border-gray-100 py-2">
-                <strong>{formatDate(date)}</strong>
-                <span>{SHIFTS[shift].name}, {SHIFTS[shift].time}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section>
-        <h3 className="font-semibold text-gray-800 mb-2">Everyone</h3>
-        <div className="space-y-2">
-          {datesIn(month).map((date) => (
-            <div key={date} className="bg-white rounded-xl border border-gray-200 p-4 grid md:grid-cols-4 gap-3 text-sm">
-              <p className="font-semibold text-gray-800">{formatDate(date)}</p>
-              {SHIFT_IDS.map((s) => (
-                <div key={s}>
-                  <p className="text-xs text-gray-500">{SHIFTS[s].name}, {SHIFTS[s].time}</p>
-                  {assignedTo(published.assignments, date, s).map((id) => (
-                    <p key={id} className={id === staffId ? 'font-bold text-[#387A74]' : 'text-gray-800'}>
-                      {published.people[id]?.name ?? 'Unknown'} ({JOBS[published.people[id]?.job] ?? 'Staff'}){id === staffId && ', you'}
-                    </p>
-                  ))}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
-  )
 }
 
 function OpenShifts({ month, published, staffId }) {
@@ -97,7 +56,7 @@ function OpenShifts({ month, published, staffId }) {
           const label = `${formatDate(date)}, ${SHIFTS[shift].name}`
           return (
             <li key={id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="text-gray-800"><strong>{formatDate(date)}</strong>, {SHIFTS[shift].name}, {SHIFTS[shift].time}</span>
+              <span className="text-gray-800"><strong>{formatDate(date)}</strong>, {SHIFTS[shift].name}, {SHIFTS[shift].time}<span className="block text-red-700">{needLabels(openNeeds(published, date)[shift]).join(', ')}</span></span>
               <span className="flex items-center gap-3">
                 {request && <span className="text-gray-600">{STATUS[request.status]}</span>}
                 {!request && (
@@ -140,7 +99,8 @@ export default function StaffPortal() {
   usePageTitle('Staff')
   const { role, staffId, logout } = useAuth()
   const [tab, setTab] = useState(TABS[0])
-  const [month, setMonth] = useState(currentMonth())
+  const [params] = useSearchParams()
+  const [month, setMonth] = useState(/^\d{4}-(0[1-9]|1[0-2])$/.test(params.get('month')) ? params.get('month') : currentMonth())
   const published = useRecord('published', scheduleId(month))
 
   return (
@@ -159,7 +119,7 @@ export default function StaffPortal() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto p-4 md:p-8">
+      <main className="max-w-[90rem] mx-auto p-4 md:p-8">
         <nav className="flex flex-wrap gap-2 mb-6" aria-label="Staff pages">
           {TABS.map((name) => (
             <button
@@ -183,7 +143,7 @@ export default function StaffPortal() {
             <div className="mb-5"><MonthPicker month={month} onChange={setMonth} /></div>
             {published === undefined && <p className="text-sm text-gray-500">Loading...</p>}
             {published === null && <p className={`${cardClass} text-sm text-gray-600`}>The {formatMonth(month)} schedule hasn&apos;t been posted yet.</p>}
-            {published && tab === 'Schedule' && <Schedule month={month} published={published} staffId={staffId} />}
+            {published && tab === 'Schedule' && <PostedSchedule key={month} month={month} published={published} staffId={staffId} today={today()} />}
             {published && tab === 'Open shifts' && (
               staffId
                 ? <OpenShifts month={month} published={published} staffId={staffId} />

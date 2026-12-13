@@ -4,26 +4,26 @@ import { httpsCallable } from 'firebase/functions'
 import { appColl, appDoc, appIds, fnName, functions } from '../../firebase/config'
 import { useAuth } from '../../context/AuthContext'
 import { useList } from '../../scheduling/data'
-import { FULL_TIME_HOURS, JOBS } from '../../scheduling/rules'
+import { JOBS } from '../../scheduling/rules'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
 import WeekGrid from '../../components/scheduling/WeekGrid'
-import { Notice, buttonClass, cardClass, inputClass, quietButtonClass } from '../../components/scheduling/ui'
+import { Notice, buttonClass, cardClass, inputClass, matchesSearch, quietButtonClass } from '../../components/scheduling/ui'
 
-const blank = { name: '', email: '', job: 'dsp', employment: 'part', maxHours: 24, guaranteed: {}, active: true }
+const blank = { name: '', email: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
 
 function StaffForm({ person, onClose, onSaved }) {
-  const [form, setForm] = useState({ ...blank, ...person })
+  const [form, setForm] = useState({ ...blank, ...person, maxHours: person.maxHours ?? '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const set = (field) => (e) => setForm({ ...form, [field]: e.target.value })
 
   const submit = async (e) => {
     e.preventDefault()
-    const maxHours = Number(form.maxHours)
+    const maxHours = form.maxHours === '' ? null : Number(form.maxHours)
     const email = form.email.trim().toLowerCase()
     if (!form.name.trim()) return setError('Enter a name.')
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.')
-    if (!(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84.')
+    if (maxHours !== null && !(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84, or blank for no limit.')
     const record = {
       name: form.name.trim(),
       email,
@@ -73,25 +73,15 @@ function StaffForm({ person, onClose, onSaved }) {
         </label>
         <label className="text-sm text-gray-700">
           Employment
-          <select
-            className={inputClass}
-            value={form.employment}
-            onChange={(e) =>
-              setForm({
-                ...form,
-                employment: e.target.value,
-                maxHours: e.target.value === 'full' ? FULL_TIME_HOURS : form.maxHours,
-              })
-            }
-          >
+          <select className={inputClass} value={form.employment} onChange={set('employment')}>
             <option value="full">Full-time</option>
             <option value="part">Part-time</option>
           </select>
         </label>
         <label className="text-sm text-gray-700">
-          Most hours per week
+          Most hours per week (optional)
           <input type="number" min="4" max="84" className={inputClass} value={form.maxHours} onChange={set('maxHours')} />
-          <span className="text-xs text-gray-500">Automatic drafts stay within this and never add overtime.</span>
+          <span className="text-xs text-gray-500">Leave blank for no limit. Automatic drafts never go over 40 hours.</span>
         </label>
         {person.id && (
           <label className="text-sm text-gray-700 flex items-center gap-2">
@@ -126,6 +116,7 @@ export default function ManageStaff() {
   const [availabilityFor, setAvailabilityFor] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [notice, setNotice] = useState(null)
+  const [search, setSearch] = useState('')
 
   const setAccess = async (person, enabled) => {
     if (!enabled && !window.confirm(`Turn off ${person.name}'s login?`)) return
@@ -169,7 +160,7 @@ export default function ManageStaff() {
     )
   }
 
-  const sorted = [...(staff ?? [])].sort(
+  const sorted = (staff ?? []).filter((p) => matchesSearch(p, search)).sort(
     (a, b) => (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name)
   )
   return (
@@ -195,6 +186,17 @@ export default function ManageStaff() {
       {staff && !staff.length && !editing && (
         <p className="text-sm text-gray-600">No staff yet. Add each person who works shifts at the home.</p>
       )}
+      {staff?.length > 0 && (
+        <input
+          type="search"
+          placeholder="Search by name or job"
+          aria-label="Search staff"
+          className={`${inputClass} mb-4 sm:max-w-sm`}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      )}
+      {staff?.length > 0 && !sorted.length && <p className="text-sm text-gray-600">Nobody matches that.</p>}
       {sorted.length > 0 && (
         <ul className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
           {sorted.map((person) => (
@@ -205,7 +207,7 @@ export default function ManageStaff() {
                   {person.active === false && <span className="font-normal text-gray-500"> (not scheduled)</span>}
                 </p>
                 <p className="text-sm text-gray-600">
-                  {JOBS[person.job]}, {person.employment === 'full' ? 'full-time' : 'part-time'}, up to {person.maxHours} hours a week
+                  {JOBS[person.job]}, {person.employment === 'full' ? 'full-time' : 'part-time'}, {person.maxHours ? `up to ${person.maxHours} hours a week` : 'no set limit'}
                 </p>
                 <p className="text-sm text-gray-500">
                   {person.email || 'No email'}, {person.hasAccess ? 'can sign in' : 'no login'}

@@ -1,8 +1,11 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import usePageTitle from '../hooks/usePageTitle'
 
-export default function AdminLogin() {
+/** One login for everyone. The dashboard route sends employees on to their schedule. */
+export default function Login() {
+  usePageTitle('Sign In')
   const { login, resetPassword, user } = useAuth()
   const navigate = useNavigate()
 
@@ -72,8 +75,8 @@ export default function AdminLogin() {
           alt="Humane Care"
           className="h-12 mx-auto mb-2"
         />
-        <h1 className="text-2xl font-bold text-center text-gray-800 mt-2">Admin Portal</h1>
-        <p className="text-center text-gray-500 text-sm mb-6">{resetting ? 'Enter your email to reset your password' : 'Sign in to access the dashboard'}</p>
+        <h1 className="text-2xl font-bold text-center text-gray-800 mt-2">Sign In</h1>
+        <p className="text-center text-gray-500 text-sm mb-6">{resetting ? 'Enter your email to reset your password' : 'Enter your email and password'}</p>
 
         <form onSubmit={resetting ? handleReset : handleSubmit} noValidate>
           <div className="mb-4">
@@ -84,7 +87,7 @@ export default function AdminLogin() {
               id="email"
               type="email"
               required
-              placeholder="admin@example.com"
+              placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#499D95] focus:border-transparent"

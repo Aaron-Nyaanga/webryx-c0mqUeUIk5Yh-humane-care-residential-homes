@@ -15,7 +15,7 @@ export default function ProtectedRoute({ children, roles = ['manager'] }) {
   }
 
   if (!user) {
-    return <Navigate to="/admin/login" replace />
+    return <Navigate to="/login" replace />
   }
 
   if (role === 'employee' && !roles.includes(role)) {

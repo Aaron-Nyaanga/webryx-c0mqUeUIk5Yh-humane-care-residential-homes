@@ -19,9 +19,10 @@ export const MIN_REST_HOURS = 10
 
 // Shifts 1 and 2 share one team of three; Shift 3 has its own.
 export const TEAMS = {
-  day: { id: 'day', name: 'Day (9am–9pm)', shifts: ['s1', 's2'] },
-  night: { id: 'night', name: 'Night (9pm–9am)', shifts: ['s3'] },
+  day: { id: 'day', name: 'Day', shifts: ['s1', 's2'] },
+  night: { id: 'night', name: 'Night', shifts: ['s3'] },
 }
+export const teamOf = (shift) => (shift === 's3' ? TEAMS.night : TEAMS.day)
 
 const toUtc = (date) => new Date(`${date}T00:00:00Z`)
 export const addDays = (date, n) => {
@@ -92,6 +93,7 @@ export function breaksRest(assignments, staffId, date, shift) {
   return false
 }
 
+/** A blank limit means no personal limit; drafts still stop at 40 hours. */
 export const maxHoursOf = (person) => Number(person.maxHours) || FULL_TIME_HOURS
 
 export const isGuaranteed = (person, date, shift) =>
@@ -120,12 +122,18 @@ export function findProblems({ month, assignments, staff, weekly, offDates }) {
       const longShift = assignedTo(assignments, date, team.shifts[0])
       const open = TEAM_SIZE - ids.length
       const extra = { team: team.id }
-      if (open > 0) add('open', date, `${team.name}: ${open} open ${open === 1 ? 'spot' : 'spots'}`, extra)
-      if (open < 0) add('extra', date, `${team.name}: ${-open} more than needed`, extra)
+      // One message per team, so a single gap isn't reported three ways
       if (!longShift.some((id) => byId[id]?.job === 'nurse')) {
-        add('nurse', date, team.id === 'day' && nurses ? 'Day: no nurse from 9am to 5pm' : `${team.name}: no nurse`, extra)
+        let message = 'no nurse'
+        if (open > 0) message = open > 1 ? `needs a nurse and ${open - 1} more` : 'needs a nurse'
+        else if (nurses) message = 'no nurse from 9am to 5pm'
+        add('nurse', date, `${team.name}: ${message}`, extra)
+      } else if (open > 0) {
+        add('open', date, `${team.name}: ${open} open ${open === 1 ? 'spot' : 'spots'}`, extra)
+      } else if (team.id === 'day' && longShift.length < 2) {
+        add('cover', date, 'Day: only 1 person from 9am to 5pm', extra)
       }
-      if (team.id === 'day' && longShift.length < 2) add('cover', date, 'Day: fewer than 2 people from 9am to 5pm', extra)
+      if (open < 0) add('extra', date, `${team.name}: ${-open} more than needed`, extra)
       if (ids.length >= TEAM_SIZE && nurses === ids.length) add('allNurses', date, `${team.name}: all nurses (last resort)`, extra)
     }
 
@@ -134,14 +142,14 @@ export function findProblems({ month, assignments, staff, weekly, offDates }) {
         const person = byId[id]
         const label = SHIFTS[shift].name
         if (!person || person.active === false) {
-          add('inactive', date, `${label}: ${person?.name ?? 'Someone'} is no longer active`, { staffId: id })
+          add('inactive', date, `${label}: ${person?.name ?? 'Someone'} is no longer active`, { staffId: id, team: teamOf(shift).id })
           continue
         }
         if (!isAvailable(person, date, shift, weekly, offDates)) {
-          add('unavailable', date, `${person.name} isn't available for ${label}`, { staffId: id })
+          add('unavailable', date, `${person.name} isn't available for ${label}`, { staffId: id, team: teamOf(shift).id })
         }
         if (breaksRest(assignments, id, date, shift)) {
-          add('rest', date, `${person.name}: less than ${MIN_REST_HOURS} hours of rest around ${label}`, { staffId: id })
+          add('rest', date, `${person.name}: less than ${MIN_REST_HOURS} hours of rest around ${label}`, { staffId: id, team: teamOf(shift).id })
         }
       }
     }

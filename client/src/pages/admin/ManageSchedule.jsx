@@ -1,20 +1,25 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   FieldPath, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
 import { appDoc, db } from '../../firebase/config'
 import { useList, useRecord } from '../../scheduling/data'
 import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
+import { reasonsAgainst } from '../../scheduling/suggest'
 import {
-  HOME_ID, JOBS, OVERTIME_AFTER, SHIFTS, SHIFT_IDS, addMonths, assignedTo, breaksRest, currentMonth, datesIn,
-  findProblems, formatDate, formatMonth, isAvailable, openSpots, scheduleId, shiftsOf, weekHours,
+  HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
+  findProblems, formatDate, formatMonth, openSpots, scheduleId,
 } from '../../scheduling/rules'
-import { MonthPicker, Notice, buttonClass, cardClass, quietButtonClass } from '../../components/scheduling/ui'
+import HoursTable from '../../components/scheduling/HoursTable'
+import DayPanel from '../../components/scheduling/DayPanel'
+import MonthCalendar from '../../components/scheduling/MonthCalendar'
+import { MonthPicker, Notice, buttonClass, cardClass, inputClass, quietButtonClass } from '../../components/scheduling/ui'
 
 const PROBLEM_NAMES = {
-  nurse: 'No nurse',
+  nurse: 'Needs a nurse',
   open: 'Open spots',
-  cover: 'Short from 9am to 5pm',
+  cover: 'Only 1 person from 9am to 5pm',
   extra: 'Too many people',
   overtime: 'Overtime',
   limit: 'Over weekly limit',
@@ -33,46 +38,14 @@ const sameAssignments = (month, a, b) =>
   datesIn(month).every((d) =>
     SHIFT_IDS.every((s) => [...assignedTo(a, d, s)].sort().join() === [...assignedTo(b, d, s)].sort().join()))
 
-function ShiftCell({ date, shift, ids, staff, reasonsFor, onChange }) {
-  const byId = Object.fromEntries(staff.map((p) => [p.id, p]))
-  const options = staff
-    .filter((p) => p.active !== false && !ids.includes(p.id))
-    .map((p) => ({ ...p, reasons: reasonsFor(p, date, shift) }))
-    .sort((a, b) => a.reasons.length - b.reasons.length || a.name.localeCompare(b.name))
+const WEEKLY = ['overtime', 'limit'] // Problems about a person's week, not one day
+
+function Stat({ value, label, bad }) {
   return (
-    <div className="space-y-1">
-      {ids.map((id) => (
-        <span
-          key={id}
-          className={`flex items-center justify-between gap-1 rounded-md pl-2 text-sm ${
-            byId[id]?.job === 'nurse' ? 'bg-[#387A74] text-white' : 'bg-gray-100 text-gray-800'
-          }`}
-        >
-          <span>{byId[id]?.name ?? 'Unknown'}{byId[id] && <span className="text-xs"> ({JOBS[byId[id].job]})</span>}</span>
-          <button
-            type="button"
-            className="px-2 py-1 text-base leading-none"
-            aria-label={`Remove ${byId[id]?.name ?? 'person'} from ${SHIFTS[shift].name} on ${formatDate(date)}`}
-            onClick={() => onChange(ids.filter((other) => other !== id))}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      <select
-        value=""
-        aria-label={`Add to ${SHIFTS[shift].name} on ${formatDate(date)}`}
-        onChange={(e) => onChange([...ids, e.target.value])}
-        className="w-full text-xs text-gray-600 border border-dashed border-gray-300 rounded-md px-1 py-1.5 bg-white"
-      >
-        <option value="">Add...</option>
-        {options.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name} ({JOBS[p.job]}){p.reasons.length ? ` - ${p.reasons.join(', ')}` : ''}
-          </option>
-        ))}
-      </select>
-    </div>
+    <p className="text-sm text-gray-600">
+      <strong className={`block text-2xl ${bad ? 'text-red-700' : 'text-gray-800'}`}>{value}</strong>
+      {label}
+    </p>
   )
 }
 
@@ -91,6 +64,10 @@ export default function ManageSchedule() {
   const [notice, setNotice] = useState(null)
   const [approving, setApproving] = useState(false)
   const [reviewed, setReviewed] = useState(false)
+  const [selected, setSelected] = useState(`${month}-01`)
+  const [onlyProblems, setOnlyProblems] = useState(false)
+  const [personId, setPersonId] = useState('')
+  const panelRef = useRef(null)
 
   const ready = [staff, usual, monthly, requests, schedule, before, after, published].every((x) => x !== undefined)
   const existing = useMemo(
@@ -110,6 +87,7 @@ export default function ManageSchedule() {
 
   const changeMonth = (m) => {
     setMonth(m)
+    setSelected(`${m}-01`)
     setNotice(null)
     setApproving(false)
   }
@@ -196,23 +174,22 @@ export default function ManageSchedule() {
       })
     }, accept ? 'Request approved and the posted schedule is updated.' : 'Request declined.')
 
-  /** Why someone may be a poor fit, shown in the menu. Managers can still choose them. */
-  const reasonsFor = (person, date, shift) => {
-    const reasons = []
-    if (SHIFT_IDS.some((s) => s !== shift && assignedTo(assignments, date, s).includes(person.id))) reasons.push('already working')
-    else if (breaksRest(assignments, person.id, date, shift)) reasons.push('not enough rest')
-    if (!isAvailable(person, date, shift, weekly, offDates)) reasons.push('not available')
-    const hours = weekHours(assignments, person.id, date) + SHIFTS[shift].hours
-    if (hours > OVERTIME_AFTER) reasons.push(`overtime: ${hours} hours`)
-    else if (hours > person.maxHours) reasons.push(`over limit: ${hours} hours`)
-    return reasons
-  }
-
+  const context = { assignments, staff: staff ?? [], weekly, offDates }
   const counts = Object.entries(PROBLEM_NAMES)
     .map(([type, name]) => ({ type, name, items: problems.filter((p) => p.type === type) }))
     .filter((group) => group.items.length)
-  const byDate = {}
-  for (const p of problems) if (p.type !== 'overtime' && p.type !== 'limit') (byDate[p.date] ??= []).push(p)
+  const byDay = {}
+  for (const p of problems) if (!WEEKLY.includes(p.type)) (byDay[`${p.date}/${p.team}`] ??= []).push(p)
+  const problemsFor = (date, team) => byDay[`${date}/${team}`] ?? []
+  const teamIds = Object.keys(TEAMS)
+  const totalShifts = datesIn(month).length * teamIds.length
+  const countOf = (type) => problems.filter((p) => p.type === type).length
+
+  const selectDay = (date) => {
+    setSelected(date)
+    // On small screens the panel sits below the calendar
+    if (window.innerWidth < 1280) setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
   const pending = (requests ?? []).filter((r) => r.status === 'pending').sort((a, b) => a.id.localeCompare(b.id))
 
   return (
@@ -235,10 +212,15 @@ export default function ManageSchedule() {
             {!active.length ? (
               <p className="text-sm text-gray-600">Add your staff first, on the Staff page.</p>
             ) : (
-              <p className="text-sm text-gray-600">
-                {active.length - unconfirmed.length} of {active.length} confirmed for {formatMonth(month)}.
-                {unconfirmed.length > 0 && ` Using the usual week for: ${unconfirmed.map((p) => p.name).join(', ')}.`}
-              </p>
+              <div className="text-sm text-gray-600">
+                <p>{active.length - unconfirmed.length} of {active.length} confirmed for {formatMonth(month)}.</p>
+                {unconfirmed.length > 0 && (
+                  <details>
+                    <summary className="cursor-pointer py-1">Using the usual week for {unconfirmed.length} who haven&apos;t confirmed</summary>
+                    <p className="max-h-32 overflow-y-auto">{unconfirmed.map((p) => p.name).sort().join(', ')}</p>
+                  </details>
+                )}
+              </div>
             )}
             <div className="flex flex-wrap gap-2 mt-4">
               <button type="button" className={schedule ? quietButtonClass : buttonClass} disabled={busy || !active.length} onClick={createDraft}>
@@ -249,6 +231,7 @@ export default function ManageSchedule() {
                   {published ? 'Post changes' : 'Approve and post'}
                 </button>
               )}
+              {published && <Link to={`/staff?month=${month}`} className={quietButtonClass}>See what staff see</Link>}
             </div>
           </section>
 
@@ -259,7 +242,7 @@ export default function ManageSchedule() {
                 {pending.map((r) => {
                   const person = staff.find((p) => p.id === r.staffId)
                   if (!person) return null
-                  const reasons = reasonsFor(person, r.date, r.shift).filter((x) => x !== 'not available')
+                  const reasons = reasonsAgainst(context, person, r.date, r.shift).filter((x) => x !== 'not available')
                   return (
                     <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
                       <span className="text-gray-800">
@@ -277,93 +260,77 @@ export default function ManageSchedule() {
             </section>
           )}
 
-          {schedule && (
-            <section className={`${cardClass} mb-5`}>
+          {approving && schedule && (
+            <section className={`${cardClass} mb-5 border-[#387A74]`}>
               <h3 className="font-semibold text-gray-800 mb-2">
-                {problems.length ? `${problems.length} things to review` : 'Nothing to review'}
+                {problems.length ? `Review before posting (${problems.length})` : 'Ready to post'}
               </h3>
               {counts.map(({ type, name, items }) => (
                 <details key={type} className="border-t border-gray-100 py-2 text-sm">
                   <summary className="cursor-pointer text-gray-800">{name}: {items.length}</summary>
                   <ul className="mt-2 pl-4 text-gray-600 space-y-1">
-                    {items.map((p, i) => (
-                      <li key={i}>{type === 'overtime' || type === 'limit' ? p.message : `${formatDate(p.date)}: ${p.message}`}</li>
-                    ))}
+                    {items.map((p, i) => <li key={i}>{WEEKLY.includes(type) ? p.message : `${formatDate(p.date)}: ${p.message}`}</li>)}
                   </ul>
                 </details>
               ))}
-              {approving && (
-                <div className="border-t border-gray-200 mt-3 pt-4">
-                  {problems.length > 0 && (
-                    <label className="flex items-start gap-2 text-sm text-gray-800 mb-3">
-                      <input type="checkbox" className="w-5 h-5 accent-[#387A74]" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
-                      I reviewed these, including any shifts without a nurse and any overtime.
-                    </label>
-                  )}
-                  <div className="flex gap-2">
-                    <button type="button" className={buttonClass} disabled={busy || (problems.length > 0 && !reviewed)} onClick={approve}>
-                      Post {formatMonth(month)} for all staff
-                    </button>
-                    <button type="button" className={quietButtonClass} onClick={() => setApproving(false)}>Cancel</button>
-                  </div>
-                </div>
+              {problems.length > 0 && (
+                <label className="flex items-start gap-2 text-sm text-gray-800 mt-2">
+                  <input type="checkbox" className="w-5 h-5 accent-[#387A74]" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />
+                  I reviewed these, including any shifts without a nurse and any overtime.
+                </label>
               )}
+              <div className="flex flex-wrap gap-2 mt-4">
+                <button type="button" className={buttonClass} disabled={busy || (problems.length > 0 && !reviewed)} onClick={approve}>
+                  Post {formatMonth(month)} for all staff
+                </button>
+                <button type="button" className={quietButtonClass} onClick={() => setApproving(false)}>Cancel</button>
+              </div>
             </section>
           )}
 
           {schedule && (
-            <>
-              <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-x-auto mb-5">
-                <table className="w-full min-w-[720px] text-sm">
-                  <thead className="bg-gray-50 text-gray-600 text-left">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Date</th>
-                      {SHIFT_IDS.map((s) => <th key={s} className="px-3 py-2 font-medium w-1/4">{SHIFTS[s].name}, {SHIFTS[s].time}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {datesIn(month).map((date) => (
-                      <tr key={date} className="border-t border-gray-200 align-top" data-date={date}>
-                        <th scope="row" className="px-3 py-3 text-left font-semibold text-gray-800 w-44">
-                          {formatDate(date)}
-                          {(byDate[date] ?? []).map((p, i) => (
-                            <span key={i} className="block font-normal text-xs text-red-700 mt-1">{p.message}</span>
-                          ))}
-                        </th>
-                        {SHIFT_IDS.map((s) => (
-                          <td key={s} className="px-3 py-3">
-                            <ShiftCell
-                              date={date}
-                              shift={s}
-                              ids={assignedTo(assignments, date, s)}
-                              staff={staff}
-                              reasonsFor={reasonsFor}
-                              onChange={(ids) => setCell(date, s, ids)}
-                            />
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_20rem] xl:grid-rows-[auto_1fr] gap-5 items-start">
+              <div>
+                <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
+                  <div className="flex flex-wrap gap-6">
+                    <Stat value={`${totalShifts - Object.keys(byDay).length} of ${totalShifts}`} label="shifts covered" />
+                    <Stat value={countOf('nurse')} label="need a nurse" bad={countOf('nurse') > 0} />
+                    <Stat value={countOf('open')} label="other open shifts" bad={countOf('open') > 0} />
+                    <Stat value={countOf('overtime')} label="weeks with overtime" bad={countOf('overtime') > 0} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-sm text-gray-700">
+                      <input type="checkbox" className="w-5 h-5 accent-[#387A74]" checked={onlyProblems} onChange={(e) => setOnlyProblems(e.target.checked)} />
+                      Needs attention
+                    </label>
+                    <select aria-label="Show one person's shifts" className={`${inputClass} !w-44`} value={personId} onChange={(e) => setPersonId(e.target.value)}>
+                      <option value="">Everyone</option>
+                      {[...active].sort((a, b) => a.name.localeCompare(b.name)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <MonthCalendar
+                  month={month}
+                  assignments={assignments}
+                  selected={selected}
+                  onSelect={selectDay}
+                  problemsFor={problemsFor}
+                  onlyProblems={onlyProblems}
+                  personId={personId}
+                />
               </div>
 
-              <section className={cardClass}>
-                <h3 className="font-semibold text-gray-800 mb-2">Hours in {formatMonth(month)}</h3>
-                <ul className="text-sm text-gray-700 grid sm:grid-cols-2 gap-x-8">
-                  {active.map((p) => {
-                    const shifts = shiftsOf(schedule.assignments, p.id)
-                    const hours = shifts.reduce((sum, s) => sum + SHIFTS[s.shift].hours, 0)
-                    return (
-                      <li key={p.id} className="flex justify-between border-b border-gray-100 py-1.5">
-                        <span>{p.name}</span>
-                        <span>{hours} hours, {shifts.length} shifts</span>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            </>
+              <div className="scroll-mt-4 xl:row-span-2" ref={panelRef}>
+                <DayPanel
+                  key={selected}
+                  date={selected}
+                  context={context}
+                  problems={teamIds.flatMap((team) => problemsFor(selected, team))}
+                  onChange={(shift, ids) => setCell(selected, shift, ids)}
+                />
+              </div>
+              <HoursTable month={month} staff={staff} monthAssignments={schedule.assignments} assignments={assignments} />
+            </div>
           )}
         </>
       )}

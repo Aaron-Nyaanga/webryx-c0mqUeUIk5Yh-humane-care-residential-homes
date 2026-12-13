@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { BrowserRouter, Navigate, Routes, Route } from 'react-router-dom'
 import Layout from './components/layout/Layout'
 import ProtectedRoute from './components/auth/ProtectedRoute'
 import Home from './pages/Home'
@@ -7,7 +7,7 @@ import Services from './pages/Services'
 import Contact from './pages/Contact'
 import Careers from './pages/Careers'
 import Gallery from './pages/Gallery'
-import AdminLogin from './pages/AdminLogin'
+import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
 import Dashboard from './pages/admin/Dashboard'
 import StaffPortal from './pages/staff/StaffPortal'
@@ -18,7 +18,9 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         {/* Admin routes — no Header/Footer */}
-        <Route path="/admin/login" element={<AdminLogin />} />
+        <Route path="/login" element={<Login />} />
+        {/* Old address, still in bookmarks and emails */}
+        <Route path="/admin/login" element={<Navigate to="/login" replace />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route
           path="/admin/dashboard"

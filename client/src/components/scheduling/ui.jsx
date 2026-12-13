@@ -1,4 +1,4 @@
-import { addMonths, formatMonth } from '../../scheduling/rules'
+import { JOBS, addMonths, formatMonth } from '../../scheduling/rules'
 
 export const buttonClass =
   'bg-[#387A74] hover:bg-[#2d4a47] text-white text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed'
@@ -28,4 +28,10 @@ export function Notice({ notice }) {
       {notice.text}
     </p>
   )
+}
+
+/** Matches every word typed against a person's name and job, in any order. */
+export const matchesSearch = (person, search) => {
+  const text = `${person.name} ${JOBS[person.job]}`.toLowerCase()
+  return search.toLowerCase().split(/\s+/).every((word) => text.includes(word))
 }

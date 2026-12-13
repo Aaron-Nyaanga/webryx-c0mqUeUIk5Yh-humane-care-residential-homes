@@ -1,6 +1,6 @@
 import {
   SHIFTS, SHIFT_IDS, TEAMS, TEAM_SIZE, OVERTIME_AFTER, FULL_TIME_HOURS,
-  addDays, assignedTo, breaksRest, datesIn, isAvailable, isGuaranteed, maxHoursOf, weekHours, weekStart,
+  addDays, assignedTo, breaksRest, datesIn, isAvailable, isGuaranteed, maxHoursOf, weekHours, weekStart, weekday,
 } from './rules'
 
 const JOB_LIMIT = { nurse: 2, dsp: 2 } // Preferred 2 + 1 either way; a third nurse is a last resort, a third DSP never.
@@ -43,11 +43,18 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     }
   }
 
-  // Full-timers below 40 hours go first, then whoever has the smallest share of their hours.
-  const rank = (person, date) => {
+  // True when someone already works the opposite of this shift (day or night) that week
+  const switches = (person, date, shift) => {
+    const opposite = shift === 's3' ? 's1' : 's3'
+    return [0, 1, 2, 3, 4, 5, 6].some((i) => assignedTo(all, addDays(weekStart(date), i), opposite).includes(person.id))
+  }
+
+  // Full-timers below 40 hours go first, then people who can stay on days or on nights
+  // that week, then whoever has the smallest share of their hours.
+  const rank = (person, date, shift) => {
     const hours = weekHours(all, person.id, date)
     const needsHours = person.employment === 'full' && hours < FULL_TIME_HOURS
-    return [needsHours ? 0 : 1, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
+    return [needsHours ? 0 : 1, switches(person, date, shift) ? 1 : 0, hours / maxHoursOf(person), monthHours[person.id] / maxHoursOf(person), person.name]
   }
   const compare = (a, b) => {
     for (let i = 0; i < a.length; i++) {
@@ -57,19 +64,22 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     return 0
   }
 
-  // Repeatedly fills the spot with the fewest people able to take it.
-  const fill = (weekDates, spotsFor) => {
+  // Repeatedly fills the spot with the fewest people able to take it. `priority`
+  // (a list of numbers, lowest first) is compared before that when given.
+  const fill = (weekDates, spotsFor, priority = () => []) => {
     for (;;) {
       let best = null
       for (const date of weekDates) {
         for (const { shift, allow } of spotsFor(date)) {
           const options = people.filter((p) => allow(p) && canWork(p, date, shift))
-          if (options.length && (!best || options.length < best.options.length)) best = { date, shift, options }
+          if (!options.length) continue
+          const order = [...priority(date, shift), options.length]
+          if (!best || compare(order, best.order) < 0) best = { date, shift, options, order }
         }
       }
       if (!best) return
       const [{ person }] = best.options
-        .map((p) => ({ person: p, score: rank(p, best.date) }))
+        .map((p) => ({ person: p, score: rank(p, best.date, best.shift) }))
         .sort((a, b) => compare(a.score, b.score))
       assign(person, best.date, best.shift)
     }
@@ -78,6 +88,17 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
   const { day, night } = TEAMS
   const isNurse = (p) => p.job === 'nurse'
   const hasNurse = (date, shift) => assignedTo(all, date, shift).some((id) => byId[id] && isNurse(byId[id]))
+  // No shift matters more than another, so scarce nurses go first to the day with none yet,
+  // then to the weekday, and then the shift, that has had a nurse least often so far.
+  const fairness = (date, shift) => {
+    const past = Object.keys(all).filter((d) => d < date)
+    const covered = (dates, shifts) => dates.reduce((n, d) => n + shifts.filter((s) => hasNurse(d, s)).length, 0)
+    return [
+      covered([date], ['s1', 's3']),
+      covered(past.filter((d) => weekday(d) === weekday(date)), ['s1', 's3']),
+      covered(past, [shift]),
+    ]
+  }
   const longSpots = { s1: 2, s3: TEAM_SIZE }
   const hasRoom = (date, team) => teamIds(date, team).length < TEAM_SIZE
 
@@ -87,7 +108,8 @@ export function generateSchedule({ month, staff, weekly = {}, offDates = {}, exi
     // 2. One nurse on every long shift.
     fill(weekDates, (date) => [[day, 's1'], [night, 's3']]
       .filter(([team, shift]) => hasRoom(date, team) && !hasNurse(date, shift))
-      .map(([, shift]) => ({ shift, allow: isNurse })))
+      .map(([, shift]) => ({ shift, allow: isNurse })),
+    fairness)
 
     // Holds the last place on a long shift for a nurse when it still has none.
     const spots = (shift, team, size, limits) => (date) => {

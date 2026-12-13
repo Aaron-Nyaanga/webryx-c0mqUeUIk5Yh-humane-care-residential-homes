@@ -137,7 +137,7 @@ export default function ResetPassword() {
 
         {(status === 'invalid' || status === 'done') && (
           <Link
-            to="/admin/login"
+            to="/login"
             className="block mt-6 text-center text-sm font-medium text-[#387A74] hover:underline"
           >
             Go to sign in

@@ -175,11 +175,17 @@ describe('Header — Sign In / Dashboard button', () => {
     expect(btn.className).toContain('hover:bg-[#387A74]')
   })
 
-  it('Sign In button links to /admin/login when logged out', () => {
+  it('Sign In button links to /login when logged out', () => {
     mockUseAuth.mockReturnValue({ user: null })
     renderHeader()
     const btn = screen.getByRole('link', { name: /sign in/i })
-    expect(btn.getAttribute('href')).toBe('/admin/login')
+    expect(btn.getAttribute('href')).toBe('/login')
+  })
+
+  it('sends employees to their schedule', () => {
+    mockUseAuth.mockReturnValue({ user: { uid: 'emp-001' }, role: 'employee' })
+    renderHeader()
+    expect(screen.getByRole('link', { name: 'My Schedule' }).getAttribute('href')).toBe('/staff')
   })
 
   it('Dashboard button links to /admin/dashboard when logged in', () => {

@@ -16,7 +16,10 @@ export default function Header() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
   const { pathname } = useLocation()
-  const { user } = useAuth()
+  const { user, role } = useAuth()
+  const account = !user
+    ? { to: '/login', label: 'Sign In' }
+    : role === 'employee' ? { to: '/staff', label: 'My Schedule' } : { to: '/admin/dashboard', label: 'Dashboard' }
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24)
@@ -71,11 +74,11 @@ export default function Header() {
           })}
           <motion.div whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.97 }}>
             <Link
-              to={user ? '/admin/dashboard' : '/admin/login'}
+              to={account.to}
               className="ml-2 px-4 py-2 text-sm font-semibold rounded-lg text-white shadow-sm"
               style={{ backgroundColor: '#316B36' }}
             >
-              {user ? 'Dashboard' : 'Sign In'}
+              {account.label}
             </Link>
           </motion.div>
         </nav>
@@ -149,12 +152,12 @@ export default function Header() {
                 transition={{ delay: navLinks.length * 0.05, duration: 0.3 }}
               >
                 <Link
-                  to={user ? '/admin/dashboard' : '/admin/login'}
+                  to={account.to}
                   className="block mt-1 px-4 py-3 rounded-lg text-sm font-semibold text-white text-center"
                   style={{ backgroundColor: '#316B36' }}
                   onClick={() => setMenuOpen(false)}
                 >
-                  {user ? 'Dashboard' : 'Sign In'}
+                  {account.label}
                 </Link>
               </motion.div>
             </nav>
