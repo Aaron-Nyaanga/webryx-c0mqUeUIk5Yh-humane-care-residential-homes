@@ -290,10 +290,12 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
 })
 
 // Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
-// Firebase Hosting rewrites /mcp to this function (us-central1). Auth is the
-// MCP_API_TOKEN bearer secret. MCP_ALLOW_WRITES must be the string true before
-// any write tool runs. MCP_CLIENT_ID and MCP_APP_ID are the website's
-// VITE_CLIENT_ID and VITE_APP_ID. None of these are committed.
+// Deploy this function to Firebase. The website is on Vercel: client/vercel.json
+// proxies https://humanecareresidentialhomes.com/mcp to this function on the
+// next Vercel deploy. Auth is the MCP_API_TOKEN bearer secret.
+// MCP_ALLOW_WRITES must be the string true before any write tool runs.
+// MCP_CLIENT_ID and MCP_APP_ID are the website's VITE_CLIENT_ID and VITE_APP_ID.
+// None of these are committed.
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
   .region('us-central1')
   .https.onRequest((req, res) => handleMcpHttp(req, res))

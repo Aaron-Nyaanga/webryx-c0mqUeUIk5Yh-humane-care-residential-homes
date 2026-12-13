@@ -82,6 +82,28 @@ Note: App.jsx now uses Layout-based nested routing for public pages.
 
 ## Deployment Notes
 
+The website deploys on Vercel from the `client` directory. Cloud Functions deploy to Firebase. Firebase Hosting in `firebase.json` is not how this site is served.
+
+### Staffing MCP
+
+The MCP server is the Cloud Function `CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp` (`us-central1`). Deploy only that function to Firebase (`npm run deploy` in `functions/`, which deploys functions and does not deploy hosting).
+
+`client/vercel.json` rewrites `/mcp` to that function, ahead of the SPA fallback. That path goes live with the next Vercel deploy of the merged website. It does not require a Firebase Hosting deploy.
+
+Set `MCP_API_TOKEN`, `MCP_CLIENT_ID`, and `MCP_APP_ID` on the function. Set `MCP_ALLOW_WRITES` to `true` only when write tools should run. Do not commit those values.
+
+Direct URL, as soon as the function is deployed:
+
+`https://us-central1-webmint-83535.cloudfunctions.net/CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp`
+
+Site URL, after the Vercel deploy:
+
+`https://humanecareresidentialhomes.com/mcp`
+
+Header: `Authorization: Bearer <MCP_API_TOKEN>`
+
+Vercel external rewrites proxy the request method, body, and headers, including `Authorization`. `/mcp` caching is turned off. A preview deployment behind Vercel Authentication can challenge the request before the proxy runs. The production domain does not. If that ever drops the bearer token, connect the assistant to the direct function URL instead.
+
 ### Environment Variables Required
 Copy .env.example to .env and fill in all 13 keys before deploying:
 - Firebase project credentials (6 VITE_FIREBASE_* keys)
@@ -101,7 +123,7 @@ Copy .env.example to .env and fill in all 13 keys before deploying:
 4. Enable Firebase Storage
 5. Deploy firestore.rules and storage.rules: `firebase deploy --only firestore:rules,storage`
 6. Create admin user in Firebase Console → Authentication → Add User
-7. Deploy site: `cd humane-care-web && npm run build && firebase deploy`
+7. The website deploys on Vercel. Deploy Cloud Functions with `cd functions && npm run deploy`. Do not deploy Firebase Hosting for this site.
 
 ### Google Maps Embed
 The MapEmbed component uses a placeholder coordinate URL. For accurate pin placement, generate a proper embed URL from Google Maps for "9006 Celestial Lane, Chesterfield, VA 23832" and update src/components/ui/MapEmbed.jsx.
