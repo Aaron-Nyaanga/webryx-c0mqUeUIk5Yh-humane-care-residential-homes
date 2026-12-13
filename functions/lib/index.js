@@ -33,9 +33,10 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
+const http_1 = require("./mcp/http");
 const firestore_1 = require("firebase-admin/firestore");
 const nodemailer = __importStar(require("nodemailer"));
 const crypto_1 = require("crypto");
@@ -291,4 +292,12 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
     await batch.commit();
     return { success: true, email, isManager };
 });
+// Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
+// Firebase Hosting rewrites /mcp to this function (us-central1). Auth is the
+// MCP_API_TOKEN bearer secret. MCP_ALLOW_WRITES must be the string true before
+// any write tool runs. MCP_CLIENT_ID and MCP_APP_ID are the website's
+// VITE_CLIENT_ID and VITE_APP_ID. None of these are committed.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
+    .region('us-central1')
+    .https.onRequest((req, res) => (0, http_1.handleMcpHttp)(req, res));
 //# sourceMappingURL=index.js.map

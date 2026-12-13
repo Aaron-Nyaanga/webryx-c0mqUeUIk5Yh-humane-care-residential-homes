@@ -11,6 +11,14 @@
     ],
     "rewrites": [
       {
+        "source": "/mcp",
+        "function": "CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp"
+      },
+      {
+        "source": "/mcp/**",
+        "function": "CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }
