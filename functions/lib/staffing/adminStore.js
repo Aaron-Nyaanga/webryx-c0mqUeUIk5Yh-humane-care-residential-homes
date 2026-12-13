@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.toFirestoreValue = toFirestoreValue;
 exports.createAdminStore = createAdminStore;
+exports.transactionUpdate = transactionUpdate;
 const firestore_1 = require("firebase-admin/firestore");
 const store_1 = require("./store");
 function isPlain(value) {
@@ -58,9 +59,21 @@ function createAdminStore(clientId, appId, db = (0, firestore_1.getFirestore)())
         },
     };
 }
+/** Applies a nested field update. `tx.update` must be bound or Firestore never sees `this`. */
+function transactionUpdate(tx, ref, fields) {
+    if (fields.length === 0)
+        return;
+    const args = [];
+    for (const field of fields) {
+        if (field.path.length === 0)
+            throw new Error('Empty field path');
+        args.push(new firestore_1.FieldPath(...field.path), toFirestoreValue(field.value));
+    }
+    const update = tx.update.bind(tx);
+    update(ref, ...args);
+}
 function adminTx(tx, root) {
     let writing = false;
-    const update = tx.update;
     return {
         async get(collection, id) {
             if (writing)
@@ -70,15 +83,9 @@ function adminTx(tx, root) {
         },
         update(collection, id, fields) {
             writing = true;
-            if (fields.length === 0)
-                return;
-            const args = [];
-            for (const field of fields) {
-                if (field.path.length === 0)
-                    throw new Error('Empty field path');
-                args.push(new firestore_1.FieldPath(...field.path), toFirestoreValue(field.value));
-            }
-            update(root.collection(collection).doc(id), ...args);
+            // bind keeps the Transaction as `this`. A bare call throws
+            // "Cannot read properties of undefined (reading '_writeBatch')" and commits nothing.
+            transactionUpdate(tx, root.collection(collection).doc(id), fields);
         },
         set(collection, id, data) {
             writing = true;

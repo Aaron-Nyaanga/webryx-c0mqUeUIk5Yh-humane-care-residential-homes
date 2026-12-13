@@ -229,6 +229,31 @@ describe('MCP HTTP', () => {
     assert.equal(third.statusCode, 429)
   })
 
+  it('returns the exception message and keeps the stack off the client', async () => {
+    const broken = failingService()
+    broken.recordCallOut = async () => {
+      throw new TypeError("Cannot read properties of undefined (reading '_writeBatch')")
+    }
+    const res = await post(
+      { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'record_call_out', arguments: { date: '2027-01-01', shift: 's1', staffId: 'R7rON15D6fD0J8ljKXky' } } },
+      { env: { ...baseEnv, allowWrites: true }, service: broken }
+    )
+    assert.equal(res.statusCode, 200)
+    assert.equal(res.body.result.isError, true)
+    assert.match(res.body.result.content[0].text, /_writeBatch/)
+    assert.equal(JSON.stringify(res.body).includes('stack'), false)
+
+    broken.approveShiftRequest = async () => {
+      throw new Error('bad MCP_API_TOKEN leaked')
+    }
+    const hidden = await post(
+      { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'approve_shift_request', arguments: {} } },
+      { env: { ...baseEnv, allowWrites: true }, service: broken }
+    )
+    assert.match(hidden.body.result.content[0].text, /Please try again/)
+    assert.equal(JSON.stringify(hidden.body).includes('MCP_API_TOKEN'), false)
+  })
+
   it('tells an authenticated caller when the app ids are not configured', async () => {
     const res = await post({
       jsonrpc: '2.0',
