@@ -4,10 +4,12 @@ node_modules/
 # Build output
 dist/
 
-# Environment variables - never commit these
-.env
+# Environment variables
 .env.local
 .env.production
+
+# functions/.env holds the SMTP credentials and MUST ship with the deploy
+!functions/.env
 
 # Logs
 *.log
@@ -17,3 +19,8 @@ dist/
 .idea/
 provision.mjs
 .claude/
+
+# Service account keys - never commit
+keys/
+*serviceAccount*.json
+*-sa.json

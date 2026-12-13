@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { appColl, appDoc } from '../../firebase/config'
 import ApprovalModal from '../../components/admin/ApprovalModal'
 import RejectionModal from '../../components/admin/RejectionModal'
+import { hasResume, openResume } from '../../utils/openResume'
 
 const TABS = ['All', 'New', 'Reviewed', 'Approved', 'Rejected']
 
@@ -109,12 +110,11 @@ function DetailPanel({ app, onStatusChange, updating, onApprove, onReject }) {
         </div>
       )}
 
-      {app.resumeUrl && (
+      {hasResume(app) && (
         <div className="mb-4">
-          <a
-            href={app.resumeUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() => openResume(app)}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#499D95] hover:text-[#387A74] transition-colors"
           >
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -122,7 +122,7 @@ function DetailPanel({ app, onStatusChange, updating, onApprove, onReject }) {
                 d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
             </svg>
             View Resume
-          </a>
+          </button>
         </div>
       )}
 
@@ -338,15 +338,14 @@ export default function CareerApplications() {
                       <StatusBadge status={a.status || 'new'} />
                     </td>
                     <td className="px-4 py-3">
-                      {a.resumeUrl ? (
-                        <a
-                          href={a.resumeUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                      {hasResume(a) ? (
+                        <button
+                          type="button"
+                          onClick={() => openResume(a)}
                           className="text-xs font-semibold text-[#499D95] hover:underline"
                         >
                           View Resume
-                        </a>
+                        </button>
                       ) : (
                         <span className="text-xs text-gray-400">—</span>
                       )}

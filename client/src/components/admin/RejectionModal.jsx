@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { httpsCallable } from 'firebase/functions'
-import { functions, fnName } from '../../firebase/config'
+import { functions, fnName, appIds } from '../../firebase/config'
 
 export default function RejectionModal({ isOpen, onClose, applicant, onSent }) {
   const [subject, setSubject] = useState('')
@@ -33,6 +33,7 @@ Humane Care Residential Homes Team`)
     try {
       const sendRejectionEmail = httpsCallable(functions, fnName('sendRejectionEmail'))
       await sendRejectionEmail({
+        ...appIds,
         toEmail: applicant.email,
         toName: applicant.name,
         position: applicant.position,

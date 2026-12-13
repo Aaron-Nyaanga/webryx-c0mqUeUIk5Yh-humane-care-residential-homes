@@ -1,24 +1,47 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth'
-import { auth } from '../firebase/config'
+import { onAuthStateChanged, sendPasswordResetEmail, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { onSnapshot } from 'firebase/firestore'
+import { auth, appDoc } from '../firebase/config'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(undefined)
+  // undefined = loading, null = no role assigned, otherwise 'manager' | 'employee'
+  const [role, setRole] = useState(undefined)
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    let unsubscribeRole = () => {}
+    const unsubscribeAuth = onAuthStateChanged(auth, (firebaseUser) => {
+      unsubscribeRole()
+      unsubscribeRole = () => {}
       setUser(firebaseUser ?? null)
+      if (!firebaseUser) {
+        setRole(null)
+        return
+      }
+      setRole(undefined)
+      unsubscribeRole = onSnapshot(
+        appDoc('users', firebaseUser.uid),
+        (snapshot) => setRole(snapshot.data()?.role ?? null),
+        (err) => {
+          console.error('Failed to load user role:', err)
+          setRole(null)
+        }
+      )
     })
-    return unsubscribe
+    return () => {
+      unsubscribeRole()
+      unsubscribeAuth()
+    }
   }, [])
 
   const login = (email, password) => signInWithEmailAndPassword(auth, email, password)
   const logout = () => signOut(auth)
+  const resetPassword = (email) => sendPasswordResetEmail(auth, email)
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, role, login, logout, resetPassword }}>
       {children}
     </AuthContext.Provider>
   )

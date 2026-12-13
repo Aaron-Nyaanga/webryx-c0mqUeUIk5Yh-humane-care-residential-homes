@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { httpsCallable } from 'firebase/functions'
-import { functions, fnName } from '../../firebase/config'
+import { functions, fnName, appIds } from '../../firebase/config'
 
 export default function ContactReplyModal({ submission, onClose, onSent }) {
   const defaultSubject = submission
@@ -32,6 +32,7 @@ export default function ContactReplyModal({ submission, onClose, onSent }) {
     try {
       const sendContactReply = httpsCallable(functions, fnName('sendContactReply'))
       await sendContactReply({
+        ...appIds,
         toEmail: submission.email,
         name: submission.name,
         subject,

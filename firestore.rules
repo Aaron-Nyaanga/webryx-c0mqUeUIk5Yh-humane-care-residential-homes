@@ -2,32 +2,53 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // This Firebase project is shared. Only the Humane Care app uses roles;
+    // other apps keep their existing "any signed-in user" access.
+    function usesRoles(clientId, appId) {
+      return clientId.matches('CGE0MOVxp3Vb.*') && appId.matches('Wry9mKq4xPn2.*');
+    }
+
+    function canManage(clientId, appId) {
+      return request.auth != null
+        && (!usesRoles(clientId, appId)
+          || get(/databases/$(database)/documents/clients/$(clientId)/apps/$(appId)/users/$(request.auth.uid)).data.role == 'manager');
+    }
+
+    // Roles: { email, role: 'manager' | 'employee' }. Written only by the admin script.
+    match /clients/{clientId}/apps/{appId}/users/{uid} {
+      allow get: if usesRoles(clientId, appId) && request.auth != null && request.auth.uid == uid;
+    }
+
     match /clients/{clientId}/apps/{appId}/contactSubmissions/{docId} {
       allow create: if request.resource.data.keys().hasAll(['name', 'email', 'phone', 'inquiryType', 'message', 'createdAt', 'status'])
         && request.resource.data.name is string
         && request.resource.data.email is string
         && request.resource.data.message is string
         && request.resource.data.status == 'new';
-      allow read, update: if request.auth != null;
+      allow read, update: if canManage(clientId, appId);
       allow delete: if false;
     }
 
     match /clients/{clientId}/apps/{appId}/careerApplications/{docId} {
-      allow create: if request.resource.data.keys().hasAll(['name', 'email', 'phone', 'position', 'experience', 'message', 'resumeUrl', 'status', 'createdAt'])
+      allow create: if request.resource.data.keys().hasAll(['name', 'email', 'phone', 'position', 'experience', 'message', 'status', 'createdAt'])
+        // resumeUrl is the old format, still accepted while the new site rolls out
+        && (request.resource.data.keys().hasAny(['resumeUrl'])
+          || (request.resource.data.resumePath is string
+            && request.resource.data.resumePath.matches('clients/' + clientId + '/apps/' + appId + '/resumes/[^/]+')))
         && request.resource.data.name is string
         && request.resource.data.email is string
         && request.resource.data.position is string
         && request.resource.data.status == 'new';
-      allow read: if request.auth != null;
-      allow update: if request.auth != null
+      allow read: if canManage(clientId, appId);
+      allow update: if canManage(clientId, appId)
         && !(resource.data.status == 'approved' || resource.data.status == 'rejected');
       allow delete: if false;
     }
 
     match /clients/{clientId}/apps/{appId}/jobPositions/{positionId} {
       allow read: if true;
-      allow create: if request.auth != null;
-      allow update: if request.auth != null
+      allow create: if canManage(clientId, appId);
+      allow update: if canManage(clientId, appId)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openings', 'updatedAt']);
       allow delete: if false;
     }

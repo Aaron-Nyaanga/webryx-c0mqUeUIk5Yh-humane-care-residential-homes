@@ -2,13 +2,24 @@ rules_version = '2';
 
 service firebase.storage {
   match /b/{bucket}/o {
+    // This Firebase project is shared. Only the Humane Care app uses roles;
+    // other apps keep their existing access.
+    function usesRoles(clientId, appId) {
+      return clientId.matches('CGE0MOVxp3Vb.*') && appId.matches('Wry9mKq4xPn2.*');
+    }
+
+    function isManager(clientId, appId) {
+      return request.auth != null
+        && firestore.get(/databases/(default)/documents/clients/$(clientId)/apps/$(appId)/users/$(request.auth.uid)).data.role == 'manager';
+    }
+
     match /clients/{clientId}/apps/{appId}/resumes/{fileName} {
       allow create: if request.resource.size < 10 * 1024 * 1024
         && request.resource.contentType.matches(
           'application/pdf|application/msword|application/vnd.openxmlformats-officedocument.wordprocessingml.document'
         );
 
-      allow read: if true;
+      allow read: if !usesRoles(clientId, appId) || isManager(clientId, appId);
     }
 
     match /{allPaths=**} {

@@ -27,6 +27,9 @@ export const appColl = (name) => collection(db, 'clients', CLIENT_ID, 'apps', AP
 export const appDoc = (name, id) => doc(db, 'clients', CLIENT_ID, 'apps', APP_ID, name, id);
 export const appStoragePath = (path) => `clients/${CLIENT_ID}/apps/${APP_ID}/${path}`;
 
+// Sent to admin-only Cloud Functions so they can look up the caller's role
+export const appIds = { clientId: CLIENT_ID, appId: APP_ID };
+
 const clientId12 = CLIENT_ID.substring(0, 12);
 const appId12 = APP_ID.substring(0, 12);
 export const fnName = (name) => `${clientId12}_${appId12}_${name}`;

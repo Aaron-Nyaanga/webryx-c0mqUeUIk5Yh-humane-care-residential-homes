@@ -8,10 +8,28 @@ function createTransporter() {
   return nodemailer.createTransport({
     service: 'gmail',
     auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
+      user: (process.env.SMTP_USER || '').trim(),
+      pass: (process.env.SMTP_PASS || '').replace(/\s/g, ''),
     },
   })
+}
+
+// Admin emails are for managers only. The client sends its IDs; the prefix check keeps
+// lookups inside this app, and role documents can't be written from the browser.
+async function requireManager(data: any, context: functions.https.CallableContext) {
+  if (!context.auth) {
+    throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated')
+  }
+  const { clientId, appId } = data
+  if (!/^CGE0MOVxp3Vb[A-Za-z0-9_-]*$/.test(clientId) || !/^Wry9mKq4xPn2[A-Za-z0-9_-]*$/.test(appId)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Unknown app')
+  }
+  const snapshot = await admin.firestore()
+    .doc(`clients/${clientId}/apps/${appId}/users/${context.auth.uid}`)
+    .get()
+  if (snapshot.data()?.role !== 'manager') {
+    throw new functions.https.HttpsError('permission-denied', 'Managers only')
+  }
 }
 
 // ─── 1. Contact Form Email ───────────────────────────────────────────────────
@@ -54,7 +72,7 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = functions.https.onCall
 
 // ─── 2. Career Application Email ─────────────────────────────────────────────
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = functions.https.onCall(async (data: any, context) => {
-  const { name, email, phone, position, experience, preferredShifts, message, resumeUrl } = data
+  const { name, email, phone, position, experience, preferredShifts, message } = data
   const shiftsDisplay = Array.isArray(preferredShifts) && preferredShifts.length > 0
     ? preferredShifts.join(', ')
     : (data.preferredShift || 'No preference')
@@ -89,10 +107,10 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = functions.https.onCall(
           <p style="color: #666; margin: 0 0 8px;"><strong>Cover Letter:</strong></p>
           <p style="background: white; padding: 16px; border-radius: 6px; border: 1px solid #e5e5e5; margin: 0; white-space: pre-wrap;">${message}</p>
           ` : ''}
-          ${resumeUrl ? `
+          ${process.env.ADMIN_DASHBOARD_URL ? `
           <hr style="border: none; border-top: 1px solid #e5e5e5; margin: 16px 0;" />
-          <a href="${resumeUrl}" style="display: inline-block; background: #499D95; color: white; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold;">View Resume</a>
-          ` : ''}
+          <a href="${process.env.ADMIN_DASHBOARD_URL}" style="display: inline-block; background: #499D95; color: white; padding: 10px 20px; border-radius: 6px; text-decoration: none; font-weight: bold;">Log in to view resume</a>
+          ` : '<p style="color: #666;">Log in to the admin dashboard to view the resume.</p>'}
         </div>
       </div>
     `,
@@ -103,9 +121,7 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = functions.https.onCall(
 
 // ─── 3. Approval Email to Applicant ──────────────────────────────────────────
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = functions.https.onCall(async (data: any, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated')
-  }
+  await requireManager(data, context)
 
   const { toEmail, position, subject, message } = data
 
@@ -137,9 +153,7 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = functions.https.onCal
 
 // ─── 4. Rejection Email to Applicant ─────────────────────────────────────────
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = functions.https.onCall(async (data: any, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated')
-  }
+  await requireManager(data, context)
 
   const { toEmail, subject, message } = data
 
@@ -171,9 +185,7 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = functions.https.onCa
 
 // ─── 5. Contact Reply Email ───────────────────────────────────────────────────
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = functions.https.onCall(async (data: any, context) => {
-  if (!context.auth) {
-    throw new functions.https.HttpsError('unauthenticated', 'Must be authenticated')
-  }
+  await requireManager(data, context)
 
   const { toEmail, subject, message } = data
 

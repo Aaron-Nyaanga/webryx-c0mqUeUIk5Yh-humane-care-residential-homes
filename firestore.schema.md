@@ -1,3 +1,12 @@
+## users
+
+Access roles. Document ID: the Firebase Auth uid. Set with functions/scripts/set-user-role.js; never writable from the browser.
+
+Fields:
+- email: string
+- role: string — "manager" | "employee"
+- updatedAt: timestamp
+
 ## jobPositions
 
 Each document represents an open job position displayed on the Careers page.
@@ -34,7 +43,8 @@ Fields:
 - position: string — one of: "Registered Nurse (RN)", "Licensed Practical Nurse (LPN)", "Direct Support Professional (DSP)"
 - experience: string — years of experience
 - message: string — cover letter / additional info (optional)
-- resumeUrl: string — Firebase Storage download URL for the uploaded resume
+- resumePath: string — Firebase Storage path of the uploaded resume (managers only)
+- resumeUrl: string — older applications only; replaced by resumePath
 - status: string — "new" | "reviewed" | "approved" | "rejected" (default: "new")
 - statusHistory: array — log of status changes: [{ status, message, changedAt }]
 - createdAt: timestamp — server timestamp on creation

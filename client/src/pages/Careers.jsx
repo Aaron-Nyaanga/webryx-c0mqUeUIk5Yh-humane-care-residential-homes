@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react'
 import usePageTitle from '../hooks/usePageTitle'
 import { fadeUp, fadeLeft, fadeRight, stagger, cardItem, vp } from '../utils/motionVariants'
 import { addDoc, onSnapshot, serverTimestamp } from 'firebase/firestore'
-import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
+import { ref, uploadBytes } from 'firebase/storage'
 import { httpsCallable } from 'firebase/functions'
 import { storage, functions, appColl, appStoragePath, fnName } from '../firebase/config'
 
@@ -118,13 +118,12 @@ export default function Careers() {
     if (Object.keys(validationErrors).length > 0) { setErrors(validationErrors); return }
     try {
       setSubmitState('uploading')
-      const storageRef = ref(storage, appStoragePath(`resumes/${Date.now()}_${file.name}`))
-      await uploadBytes(storageRef, file)
-      const resumeUrl = await getDownloadURL(storageRef)
+      const resumePath = appStoragePath(`resumes/${Date.now()}_${file.name}`)
+      await uploadBytes(ref(storage, resumePath), file)
       setSubmitState('submitting')
-      await addDoc(appColl('careerApplications'), { name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message, resumeUrl, status: 'new', statusHistory: [], createdAt: serverTimestamp() })
+      await addDoc(appColl('careerApplications'), { name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message, resumePath, status: 'new', statusHistory: [], createdAt: serverTimestamp() })
       const sendCareerEmail = httpsCallable(functions, fnName('sendCareerEmail'))
-      await sendCareerEmail({ name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message, resumeUrl })
+      await sendCareerEmail({ name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message })
       setBanner({ type: 'success', message: "Application submitted! We'll review your application and be in touch soon." })
       setForm(initialForm)
       setFile(null)

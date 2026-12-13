@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { httpsCallable } from 'firebase/functions'
-import { functions, fnName } from '../../firebase/config'
+import { functions, fnName, appIds } from '../../firebase/config'
 
 export default function ApprovalModal({ isOpen, onClose, applicant, onSent }) {
   const defaultSubject = `Your Application at Humane Care Residential Homes — ${applicant?.position || ''}`
@@ -47,6 +47,7 @@ Humane Care Residential Homes Team
     try {
       const sendApprovalEmail = httpsCallable(functions, fnName('sendApprovalEmail'))
       await sendApprovalEmail({
+        ...appIds,
         toEmail: applicant.email,
         toName: applicant.name,
         position: applicant.position,

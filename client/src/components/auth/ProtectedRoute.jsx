@@ -1,11 +1,12 @@
 import { Navigate } from 'react-router-dom'
 import { useAuth } from '../../context/AuthContext'
 
+/** Managers only. Firestore and Storage rules enforce the same check on the data. */
 export default function ProtectedRoute({ children }) {
-  const { user } = useAuth()
+  const { user, role, logout } = useAuth()
 
-  // Still loading auth state
-  if (user === undefined) {
+  // Still loading auth state or role
+  if (user === undefined || (user && role === undefined)) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="w-8 h-8 border-4 border-teal-500 border-t-transparent rounded-full animate-spin" />
@@ -15,6 +16,25 @@ export default function ProtectedRoute({ children }) {
 
   if (!user) {
     return <Navigate to="/admin/login" replace />
+  }
+
+  if (role !== 'manager') {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-100 p-4">
+        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 w-full max-w-md p-8 text-center">
+          <h1 className="text-xl font-bold text-gray-800">Manager access only</h1>
+          <p className="text-sm text-gray-500 mt-2 mb-6">
+            Your account can&apos;t open this page. If you think it should, ask a manager.
+          </p>
+          <button
+            onClick={logout}
+            className="bg-[#499D95] hover:bg-[#387A74] text-white text-sm font-semibold py-2 px-6 rounded-lg transition-colors"
+          >
+            Log out
+          </button>
+        </div>
+      </div>
+    )
   }
 
   return children
