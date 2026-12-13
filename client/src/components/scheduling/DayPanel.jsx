@@ -4,7 +4,7 @@ import {
 } from '../../scheduling/rules'
 import { candidatesFor } from '../../scheduling/suggest'
 import TimesEditor from './TimesEditor'
-import { cardClass, inputClass, matchesSearch } from './ui'
+import { PhoneLink, cardClass, inputClass, matchesSearch } from './ui'
 
 const SUGGESTIONS = 3
 
@@ -17,7 +17,7 @@ function Candidate({ candidate, shift, date, onAdd }) {
         <span className={`block text-xs ${reasons.length ? 'text-red-700' : 'text-gray-500'}`}>
           {reasons.length ? reasons.join(', ') : `${hours} of ${maxHoursOf(person)} hours that week`}
         </span>
-        {person.phone && <a className="block text-xs text-[#387A74] underline" href={`tel:${person.phone.replace(/[^\d+]/g, '')}`}>{person.phone}</a>}
+        {person.phone && <PhoneLink phone={person.phone} className="block text-xs text-[#387A74] underline" />}
       </span>
       <button
         type="button"

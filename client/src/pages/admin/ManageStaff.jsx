@@ -1,13 +1,13 @@
 import { useState } from 'react'
-import { addDoc, serverTimestamp, updateDoc } from 'firebase/firestore'
+import { addDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { appColl, appDoc, appIds, fnName, functions } from '../../firebase/config'
 import { useAuth } from '../../context/AuthContext'
-import { useList } from '../../scheduling/data'
+import { useList, useRecord } from '../../scheduling/data'
 import { JOBS, SHIFTS, formatDate, formatTimes, usualTimes } from '../../scheduling/rules'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
 import WeekGrid from '../../components/scheduling/WeekGrid'
-import { Notice, buttonClass, cardClass, inputClass, matchesSearch, quietButtonClass } from '../../components/scheduling/ui'
+import { Notice, buttonClass, cardClass, inputClass, isPhone, matchesSearch, quietButtonClass } from '../../components/scheduling/ui'
 
 const blank = { name: '', email: '', phone: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
 
@@ -25,7 +25,7 @@ function StaffForm({ person, onClose, onSaved }) {
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.')
     if (maxHours !== null && !(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84, or blank for no limit.')
     const phone = form.phone.trim()
-    if (phone && phone.replace(/\D/g, '').length < 10) return setError('Enter a phone number with area code, or leave it blank.')
+    if (phone && !isPhone(phone)) return setError('Enter a phone number with area code, or leave it blank.')
     const record = {
       name: form.name.trim(),
       email,
@@ -117,10 +117,39 @@ function StaffForm({ person, onClose, onSaved }) {
   )
 }
 
+/** The number employees are told to call when they can't work. */
+function CallOutPhone({ saved }) {
+  const [phone, setPhone] = useState(saved)
+  const [notice, setNotice] = useState(null)
+  const save = async (e) => {
+    e.preventDefault()
+    if (!isPhone(phone)) return setNotice({ error: true, text: 'Enter a phone number with area code.' })
+    try {
+      await setDoc(appDoc('settings', 'scheduling'), { callOutPhone: phone.trim(), updatedAt: serverTimestamp() })
+      setNotice({ text: 'Phone number saved.' })
+    } catch (err) {
+      console.error('Failed to save the call-out number:', err)
+      setNotice({ error: true, text: 'That could not be saved. Please try again.' })
+    }
+  }
+  return (
+    <form onSubmit={save} noValidate className={`${cardClass} mb-6`}>
+      <label className="text-sm text-gray-700" htmlFor="call-out-phone">Number employees call when they can&apos;t work</label>
+      <div className="flex gap-2 mt-1 max-w-sm">
+        <input id="call-out-phone" type="tel" className={inputClass} value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <button type="submit" className={quietButtonClass}>Save</button>
+      </div>
+      <p className="text-xs text-gray-500 my-1">Only signed-in staff see it.</p>
+      <Notice notice={notice} />
+    </form>
+  )
+}
+
 export default function ManageStaff() {
   const { resetPassword } = useAuth()
   const staff = useList('staff')
   const schedules = useList('schedules')
+  const settings = useRecord('settings', 'scheduling')
   const [editing, setEditing] = useState(null)
   const [availabilityFor, setAvailabilityFor] = useState(null)
   const [busyId, setBusyId] = useState(null)
@@ -186,6 +215,7 @@ export default function ManageStaff() {
         )}
       </div>
       <Notice notice={notice} />
+      {settings !== undefined && !editing && <CallOutPhone saved={settings?.callOutPhone ?? ''} />}
       {editing && (
         <StaffForm
           key={editing.id ?? 'new'}

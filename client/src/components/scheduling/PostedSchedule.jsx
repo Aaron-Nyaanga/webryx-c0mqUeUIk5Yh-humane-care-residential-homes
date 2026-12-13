@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import {
-  DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, customTimes, datesIn, formatDate, formatTimes, shiftsOf,
-  startDate, timesFor, weekStart, weekday,
+  DAYS, JOBS, SHIFTS, SHIFT_IDS, addDays, assignedTo, customTimes, datesIn, formatDate, formatTimes, weekStart, weekday,
 } from '../../scheduling/rules'
-import { SHIFT_STYLE, hoursOf, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from '../../scheduling/posted'
+import { SHIFT_STYLE, needCount, needLabels, openNeeds, rosterOf, shiftOn, shortHour } from '../../scheduling/posted'
 import { downloadSchedule, printSchedule } from '../../scheduling/image'
-import { Notice, cardClass, inputClass, matchesSearch, quietButtonClass } from './ui'
+import MyShifts from './MyShifts'
+import { Notice, inputClass, matchesSearch, quietButtonClass } from './ui'
 
 const VIEWS = { person: 'By person', day: 'By day' }
 
@@ -154,12 +154,6 @@ export default function PostedSchedule({ month, published, staffId, today }) {
   // Your own row first, so you never have to look for it
   const people = [...roster].sort((a, b) => (b.id === staffId) - (a.id === staffId))
   const found = people.filter((p) => matchesSearch(p, search))
-  // Listed by the day they arrive, which is the next one for hours starting after midnight
-  const mine = (staffId ? shiftsOf(published.assignments, staffId).filter((s) => s.date.startsWith(month)) : []).map((s) => {
-    const times = timesFor(published.assignments, s.date, s.shift, staffId)
-    return { ...s, times, starts: startDate(s.date, times) }
-  })
-  const nextShift = mine.find((s) => s.starts >= today)
   const postedAt = published.publishedAt?.toDate?.()
 
   const moveWeek = (days) => {
@@ -178,28 +172,7 @@ export default function PostedSchedule({ month, published, staffId, today }) {
 
   return (
     <div>
-      {staffId && (
-        <section className={`${cardClass} mb-5`}>
-          <h3 className="font-semibold text-gray-800">
-            {nextShift
-              ? `Your next shift: ${formatDate(nextShift.starts)}, ${formatTimes(nextShift.times)}`
-              : mine.length ? 'You have no more shifts this month.' : 'You have no shifts this month.'}
-          </h3>
-          {mine.length > 0 && (
-            <details className="text-sm mt-1">
-              <summary className="cursor-pointer text-gray-600 py-1">All my shifts ({mine.length}, {hoursOf(published.assignments, staffId)} hours)</summary>
-              <ul className="text-gray-800 grid sm:grid-cols-2 gap-x-8 mt-1">
-                {mine.map(({ date, shift, times, starts }) => (
-                  <li key={date + shift} className="flex justify-between border-b border-gray-100 py-2">
-                    <strong>{formatDate(starts)}</strong>
-                    <span>{SHIFT_STYLE[shift].name}, {formatTimes(times)}</span>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </section>
-      )}
+      {staffId && <MyShifts month={month} published={published} staffId={staffId} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex rounded-lg border border-gray-300 overflow-hidden" role="group" aria-label="Schedule view">

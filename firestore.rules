@@ -127,6 +127,37 @@ service cloud.firestore {
       allow delete: if isSelf(clientId, appId, resource.data.staffId) && resource.data.status == 'pending';
     }
 
+    // "I can't make it" from an employee, for a shift they're posted on. They stay on it until
+    // a manager confirms. ID: date_shift_staffId
+    match /clients/{clientId}/apps/{appId}/callOutRequests/{id} {
+      function isPosted(data) {
+        return data.staffId in get(/databases/$(database)/documents/clients/$(clientId)/apps/$(appId)/published/$('home1_' + data.month)).data.assignments[data.date][data.shift];
+      }
+      allow read: if isManager(clientId, appId) || isSelf(clientId, appId, resource.data.staffId);
+      allow create: if isManager(clientId, appId)
+        || (isSelf(clientId, appId, request.resource.data.staffId)
+          && request.resource.data.keys().hasOnly(['month', 'date', 'shift', 'staffId', 'status', 'createdAt'])
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.shift in ['s1', 's2', 's3']
+          && request.resource.data.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && request.resource.data.month == request.resource.data.date[0:7]
+          && id == request.resource.data.date + '_' + request.resource.data.shift + '_' + request.resource.data.staffId
+          && isPosted(request.resource.data));
+      allow update: if isManager(clientId, appId);
+      allow delete: if isManager(clientId, appId)
+        || (isSelf(clientId, appId, resource.data.staffId) && resource.data.status == 'pending');
+    }
+
+    // The number staff call when they can't work
+    match /clients/{clientId}/apps/{appId}/settings/scheduling {
+      allow read: if isStaff(clientId, appId);
+      allow create, update: if isManager(clientId, appId)
+        && request.resource.data.keys().hasOnly(['callOutPhone', 'updatedAt'])
+        && request.resource.data.callOutPhone is string
+        && request.resource.data.callOutPhone.size() <= 30;
+    }
+
     // Everything else — deny all
     match /{document=**} {
       allow read, write: if false;

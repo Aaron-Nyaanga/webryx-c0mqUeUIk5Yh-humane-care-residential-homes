@@ -8,6 +8,7 @@ import CareerApplications from './CareerApplications'
 import ManagePositions from './ManagePositions'
 import ManageSchedule from './ManageSchedule'
 import ManageStaff from './ManageStaff'
+import CallOutAlerts from '../../components/scheduling/CallOutAlerts'
 
 const NAV_ITEMS = [
   {
@@ -95,6 +96,7 @@ export default function Dashboard() {
   const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState('Overview')
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [review, setReview] = useState(null) // The call-out being reviewed
 
   // Counts from Firestore
   const [contactTotal, setContactTotal] = useState(null)
@@ -135,6 +137,7 @@ export default function Dashboard() {
 
   const handleNav = (id) => {
     setActiveTab(id)
+    setReview(null)
     setSidebarOpen(false)
   }
 
@@ -210,6 +213,7 @@ export default function Dashboard() {
 
         {/* Main content */}
         <main className="flex-1 bg-gray-100 p-5 md:p-8 overflow-auto">
+          <CallOutAlerts onReview={(request) => { setReview(request); setActiveTab('Schedule') }} />
           {activeTab === 'Overview' && (
             <div>
               <h2 className="text-2xl font-bold text-gray-800 mb-1">Welcome back</h2>
@@ -258,7 +262,7 @@ export default function Dashboard() {
           {activeTab === 'Contact Submissions' && <ContactSubmissions />}
           {activeTab === 'Career Applications' && <CareerApplications />}
           {activeTab === 'Manage Positions' && <ManagePositions />}
-          {activeTab === 'Schedule' && <ManageSchedule />}
+          {activeTab === 'Schedule' && <ManageSchedule key={review?.id ?? 'schedule'} start={review?.date} />}
           {activeTab === 'Staff' && <ManageStaff />}
         </main>
       </div>

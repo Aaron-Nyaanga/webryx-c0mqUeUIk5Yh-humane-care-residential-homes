@@ -35,3 +35,10 @@ export const matchesSearch = (person, search) => {
   const text = `${person.name} ${JOBS[person.job]}`.toLowerCase()
   return search.toLowerCase().split(/\s+/).every((word) => text.includes(word))
 }
+
+export const isPhone = (phone) => phone.replace(/\D/g, '').length >= 10
+
+/** Tap to call. Ten plain digits are shown as (804) 555-0100. */
+export const PhoneLink = ({ phone, className = 'underline font-semibold whitespace-nowrap' }) => (
+  <a className={className} href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{phone.replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3')}</a>
+)

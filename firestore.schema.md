@@ -59,3 +59,5 @@ Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm),
 - schedules/{home_month}: homeId, month, assignments ({ date: { shift: [staffId], times?: { shift: { staffId: { from, to } } } } }), callOuts ({ date_shift_staffId: { date, shift, staffId, times, recordedAt } }), updatedAt. Draft, managers only. `times` holds only people working different hours, counted from midnight of `date` (12am-9am on a night shift is 24 to 33). callOuts must never be copied to published.
 - published/{home_month}: the posted copy staff can read, plus people ({ staffId: { name, job } }) and publishedAt
 - shiftRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "approved" | "declined"), createdAt, decidedAt
+- callOutRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "confirmed" | "kept"), createdAt, decidedAt. Sent by the employee, or written when a manager records a call-out.
+- settings/scheduling: callOutPhone, updatedAt. Staff can read it.

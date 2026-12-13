@@ -9,8 +9,9 @@ import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
 import { reasonsAgainst } from '../../scheduling/suggest'
 import {
   HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
-  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, usualTimes,
+  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, timesFor, usualTimes,
 } from '../../scheduling/rules'
+import { sentAt } from '../../components/scheduling/CallOutAlerts'
 import HoursTable from '../../components/scheduling/HoursTable'
 import DayPanel from '../../components/scheduling/DayPanel'
 import MonthCalendar from '../../components/scheduling/MonthCalendar'
@@ -61,13 +62,15 @@ function Stat({ value, label, bad }) {
   )
 }
 
-export default function ManageSchedule() {
-  const [month, setMonth] = useState(addMonths(currentMonth(), 1))
+/** `start` is a date to open on, used when a manager reviews a call-out. */
+export default function ManageSchedule({ start }) {
+  const [month, setMonth] = useState(start ? start.slice(0, 7) : addMonths(currentMonth(), 1))
   const [previous, next] = neighbourMonths(month)
   const staff = useList('staff')
   const usual = useList('availability')
   const monthly = useList('monthAvailability', 'month', month)
   const requests = useList('shiftRequests', 'month', month)
+  const callOutRequests = useList('callOutRequests', 'month', month)
   const schedule = useRecord('schedules', scheduleId(month))
   const before = useRecord('schedules', scheduleId(previous))
   const after = useRecord('schedules', scheduleId(next))
@@ -76,12 +79,12 @@ export default function ManageSchedule() {
   const [notice, setNotice] = useState(null)
   const [approving, setApproving] = useState(false)
   const [reviewed, setReviewed] = useState(false)
-  const [selected, setSelected] = useState(`${month}-01`)
+  const [selected, setSelected] = useState(start ?? `${month}-01`)
   const [onlyProblems, setOnlyProblems] = useState(false)
   const [personId, setPersonId] = useState('')
   const panelRef = useRef(null)
 
-  const ready = [staff, usual, monthly, requests, schedule, before, after, published].every((x) => x !== undefined)
+  const ready = [staff, usual, monthly, requests, callOutRequests, schedule, before, after, published].every((x) => x !== undefined)
   const existing = useMemo(
     () => ({ ...(before?.assignments ?? {}), ...(after?.assignments ?? {}) }),
     [before, after]
@@ -164,35 +167,44 @@ export default function ManageSchedule() {
     }, `${formatMonth(month)} is posted. Staff can see it when they sign in.`)
 
   // Changes the draft and the posted copy together, so staff see it at once
-  const changeBoth = (change) =>
+  const callOutId = (date, shift, staffId) => `${date}_${shift}_${staffId}`
+  const changeBoth = (requestId, change) =>
     runTransaction(db, async (tx) => {
+      const requestRef = appDoc('callOutRequests', requestId)
+      const request = (await tx.get(requestRef)).data()
       const draftRef = appDoc('schedules', scheduleId(month))
       const postedRef = appDoc('published', scheduleId(month))
       const draft = (await tx.get(draftRef)).data()
       const posted = (await tx.get(postedRef)).data()
-      change({ tx, draftRef, postedRef, draft, posted })
+      change({ tx, draftRef, postedRef, draft, posted, requestRef, request })
     })
   const nameOf = (id) => staff.find((p) => p.id === id)?.name ?? 'This person'
 
-  const callOut = (date, shift, staffId) => {
+  // Also used to confirm a call-out the employee sent
+  const callOut = (date, shift, staffId, sent = false) => {
     if (!window.confirm(`${nameOf(staffId)} called out of ${SHIFTS[shift].name} on ${formatDate(date)}? Staff will see the open spot right away.`)) return
     setReviewed(false)
-    act(() => changeBoth(({ tx, draftRef, postedRef, draft, posted }) => {
+    act(() => changeBoth(callOutId(date, shift, staffId), ({ tx, draftRef, postedRef, draft, posted, requestRef, request }) => {
+      if (sent && request?.status !== 'pending') {
+        throw Object.assign(new Error('Call-out changed'), { userMessage: 'They cancelled this call-out, or someone already answered it.' })
+      }
       const remove = (all) => shiftUpdate(
         date, shift, assignedTo(all, date, shift).filter((id) => id !== staffId), all[date]?.times?.[shift]
       )
       const own = customTimes(posted.assignments, date, shift, staffId) ?? null
       tx.update(
         draftRef, ...remove(draft.assignments),
-        new FieldPath('callOuts', `${date}_${shift}_${staffId}`), { date, shift, staffId, times: own, recordedAt: new Date().toISOString() },
+        new FieldPath('callOuts', callOutId(date, shift, staffId)), { date, shift, staffId, times: own, recordedAt: new Date().toISOString() },
         'updatedAt', serverTimestamp()
       )
       tx.update(postedRef, ...remove(posted.assignments), 'publishedAt', serverTimestamp())
+      // Tells the employee they're off, whether or not they sent it from their page
+      tx.set(requestRef, { createdAt: serverTimestamp(), ...request, month, date, shift, staffId, status: 'confirmed', decidedAt: serverTimestamp() })
     }), `${nameOf(staffId)} is off that shift. The open spot is on the posted schedule.`)
   }
   const undoCallOut = ({ date, shift, staffId, times: own }) => {
     setReviewed(false)
-    act(() => changeBoth(({ tx, draftRef, postedRef, draft, posted }) => {
+    act(() => changeBoth(callOutId(date, shift, staffId), ({ tx, draftRef, postedRef, draft, posted, requestRef }) => {
       const restore = (all) => shiftUpdate(
         date, shift, [...assignedTo(all, date, shift).filter((id) => id !== staffId), staffId],
         { ...withoutKey(all[date]?.times?.[shift], staffId), ...(own ? { [staffId]: own } : {}) }
@@ -200,14 +212,18 @@ export default function ManageSchedule() {
       const person = staff.find((p) => p.id === staffId)
       tx.update(
         draftRef, ...restore(draft.assignments),
-        new FieldPath('callOuts', `${date}_${shift}_${staffId}`), deleteField(), 'updatedAt', serverTimestamp()
+        new FieldPath('callOuts', callOutId(date, shift, staffId)), deleteField(), 'updatedAt', serverTimestamp()
       )
       tx.update(
         postedRef, ...restore(posted.assignments),
         new FieldPath('people', staffId), { name: person.name, job: person.job }, 'publishedAt', serverTimestamp()
       )
+      tx.delete(requestRef)
     }), `${nameOf(staffId)} is back on that shift. If someone was covering, remove them and post the change.`)
   }
+
+  const answerCallOut = (request, status, text) =>
+    act(() => updateDoc(appDoc('callOutRequests', request.id), { status, decidedAt: serverTimestamp() }), text)
 
   const spotFor = (all, { date, shift }) => openSpots(month, all).find((s) => s.date === date && s.shift === shift)
   const decide = (request, accept) => {
@@ -263,6 +279,7 @@ export default function ManageSchedule() {
     // On small screens the panel sits below the calendar
     if (window.innerWidth < 1280) setTimeout(() => panelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
+  const pendingCallOuts = (callOutRequests ?? []).filter((r) => r.status === 'pending').sort((a, b) => a.id.localeCompare(b.id))
   const pending = (requests ?? []).filter((r) => r.status === 'pending').sort((a, b) => a.id.localeCompare(b.id))
 
   return (
@@ -307,6 +324,33 @@ export default function ManageSchedule() {
               {published && <Link to={`/staff?month=${month}`} className={quietButtonClass}>See what staff see</Link>}
             </div>
           </section>
+
+          {pendingCallOuts.length > 0 && schedule && published && (
+            <section className={`${cardClass} mb-5 !border-red-700`}>
+              <h3 className="font-semibold text-gray-800 mb-2">Call-outs to confirm</h3>
+              <ul className="divide-y divide-gray-100">
+                {pendingCallOuts.map((r) => {
+                  const working = assignedTo(published.assignments, r.date, r.shift).includes(r.staffId)
+                  return (
+                    <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                      <span className="text-gray-800">
+                        <strong>{nameOf(r.staffId)}</strong> can&apos;t work {formatDate(r.date)}, {SHIFTS[r.shift].name} {formatTimes(timesFor(published.assignments, r.date, r.shift, r.staffId))}
+                        <span className="block text-gray-600">{working ? `Sent ${sentAt(r)}` : 'They are already off this shift.'}</span>
+                      </span>
+                      {working ? (
+                        <span className="flex flex-wrap gap-2">
+                          <button type="button" className={buttonClass} disabled={busy} onClick={() => { selectDay(r.date); callOut(r.date, r.shift, r.staffId, true) }}>Confirm call-out</button>
+                          <button type="button" className={quietButtonClass} disabled={busy} onClick={() => answerCallOut(r, 'kept', `${nameOf(r.staffId)} stays on that shift. Their page asks them to call.`)}>Keep on shift</button>
+                        </span>
+                      ) : (
+                        <button type="button" className={quietButtonClass} disabled={busy} onClick={() => answerCallOut(r, 'confirmed', 'Cleared.')}>Clear</button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          )}
 
           {pending.length > 0 && schedule && published && (
             <section className={`${cardClass} mb-5`}>

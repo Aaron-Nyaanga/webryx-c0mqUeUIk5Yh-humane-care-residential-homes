@@ -122,8 +122,11 @@ export default function Careers() {
       await uploadBytes(ref(storage, resumePath), file)
       setSubmitState('submitting')
       await addDoc(appColl('careerApplications'), { name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message, resumePath, status: 'new', statusHistory: [], createdAt: serverTimestamp() })
-      const sendCareerEmail = httpsCallable(functions, fnName('sendCareerEmail'))
-      await sendCareerEmail({ name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message })
+      // The application is saved by now, so a failed email must not tell them to apply again
+      try {
+        const sendCareerEmail = httpsCallable(functions, fnName('sendCareerEmail'))
+        await sendCareerEmail({ name: form.name, email: form.email, phone: form.phone, position: form.position, experience: form.experience, preferredShifts: form.preferredShifts, message: form.message })
+      } catch (emailErr) { console.warn('Email notification failed:', emailErr) }
       setBanner({ type: 'success', message: "Application submitted! We'll review your application and be in touch soon." })
       setForm(initialForm)
       setFile(null)

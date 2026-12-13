@@ -22,6 +22,7 @@ const today = () => {
 
 function OpenShifts({ month, published, staffId }) {
   const requests = useList('shiftRequests', 'staffId', staffId)
+  const callOuts = useList('callOutRequests', 'staffId', staffId) ?? []
   const [notice, setNotice] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -39,7 +40,9 @@ function OpenShifts({ month, published, staffId }) {
     }
   }
   const spots = openSpots(month, published.assignments).filter(
-    ({ date }) => date >= today() && !SHIFT_IDS.some((s) => assignedTo(published.assignments, date, s).includes(staffId))
+    ({ date, shift }) => date >= today()
+      // Not a shift they just called out of
+      && !callOuts.some((c) => c.date === date && c.shift === shift && c.status === 'confirmed') && !SHIFT_IDS.some((s) => assignedTo(published.assignments, date, s).includes(staffId))
   )
   const byId = Object.fromEntries((requests ?? []).map((r) => [r.id, r]))
 
