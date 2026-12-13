@@ -30,6 +30,7 @@ export interface ToolDef {
   inputSchema: Record<string, unknown>
   annotations: typeof readOnly
   write: boolean
+  notify: boolean
   call: keyof StaffingService
 }
 
@@ -45,6 +46,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'listStaff',
   },
   {
@@ -57,6 +59,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'getSchedule',
   },
   {
@@ -69,6 +72,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'listShiftRequests',
   },
   {
@@ -82,6 +86,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'listCallOuts',
   },
   {
@@ -91,15 +96,17 @@ export const TOOLS: ToolDef[] = [
     inputSchema: objectSchema({ month }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'getAvailability',
   },
   {
     name: 'suggest_coverage',
     title: 'Suggest coverage',
-    description: 'Suggest who could cover one shift, best fits first, using the same ranking as the schedule page. Reasons explain who is a poor fit. Uses the draft when one exists, otherwise the posted schedule. Phone numbers are included so a manager can call.',
+    description: 'Suggest who could cover one shift, best fits first, using the same ranking as the schedule page. Each person includes staffId, shift, from, to, and hoursAdded so those values can be passed to assign_to_shift. eligible is true only for people with no warnings. Uses the draft when one exists, otherwise the posted schedule.',
     inputSchema: objectSchema({ date, shift }, ['date', 'shift']),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'suggestCoverage',
   },
   {
@@ -111,6 +118,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: readOnly,
     write: false,
+    notify: false,
     call: 'listAudit',
   },
   {
@@ -123,6 +131,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: changesSchedule,
     write: true,
+    notify: false,
     call: 'approveShiftRequest',
   },
   {
@@ -132,6 +141,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: objectSchema(targetProps),
     annotations: changesStatus,
     write: true,
+    notify: false,
     call: 'declineShiftRequest',
   },
   {
@@ -144,6 +154,7 @@ export const TOOLS: ToolDef[] = [
     }),
     annotations: changesSchedule,
     write: true,
+    notify: false,
     call: 'recordCallOut',
   },
   {
@@ -153,6 +164,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: objectSchema(targetProps),
     annotations: changesStatus,
     write: true,
+    notify: false,
     call: 'keepOnShift',
   },
   {
@@ -162,12 +174,84 @@ export const TOOLS: ToolDef[] = [
     inputSchema: objectSchema(targetProps),
     annotations: changesSchedule,
     write: true,
+    notify: false,
     call: 'undoCallOut',
+  },
+  {
+    name: 'assign_to_shift',
+    title: 'Assign to shift',
+    description: 'Add a person to a shift on the draft and the posted schedule, the same hours the schedule page would save. from and to are optional schedule hours (the from, to, and hoursAdded on suggest_coverage). Omit them for the usual shift, or for the open gap when that gap is only part of the shift. Refuses an inactive person, someone already on the shift, another shift that day, too little rest, a date off, a recorded call-out, or a week over their own hour limit. Pass override true to assign anyway, which is what Add on the schedule page does. Overtime, usual-availability, and staffing-mix notes come back as warnings. dryRun defaults to false; true returns the result and writes nothing.',
+    inputSchema: objectSchema({
+      date, shift, staffId,
+      from: { type: 'number', description: 'Schedule hour the shift starts, such as 9 or 21. Pair with to.' },
+      to: { type: 'number', description: 'Schedule hour the shift ends, such as 21 or 33. A night shift past midnight uses 24 to 33.' },
+      override: { type: 'boolean', description: 'Assign despite time off, a call-out, another shift that day, rest, or their weekly limit.' },
+      dryRun: { type: 'boolean', description: 'When true, check the assignment and write nothing. Defaults to false.' },
+    }, ['date', 'shift', 'staffId']),
+    annotations: changesSchedule,
+    write: true,
+    notify: false,
+    call: 'assignToShift',
+  },
+  {
+    name: 'remove_from_shift',
+    title: 'Remove from shift',
+    description: 'Remove a person from a shift on the draft and the posted schedule. Does not record a call-out. reason is stored only on the audit log.',
+    inputSchema: objectSchema({ date, shift, staffId, reason: { type: 'string', description: 'Why they are being removed. Required. Not a call-out.' } }, ['date', 'shift', 'staffId', 'reason']),
+    annotations: changesSchedule,
+    write: true,
+    notify: false,
+    call: 'removeFromShift',
+  },
+  {
+    name: 'swap_shifts',
+    title: 'Swap shifts',
+    description: 'Atomically move staffA onto shiftB and staffB onto shiftA, on the draft and the posted schedule. Each person keeps the custom hours of the shift they are taking, or the usual hours when that shift had none. The same hard conflicts as assign_to_shift apply unless override is true.',
+    inputSchema: objectSchema({
+      dateA: date, shiftA: shift, staffA: staffId,
+      dateB: { ...date, description: 'Calendar date of the second shift, YYYY-MM-DD.' },
+      shiftB: shift,
+      staffB: { ...staffId, description: 'Staff record id of the second person.' },
+      override: { type: 'boolean', description: 'Swap despite time off, a call-out, another shift that day, rest, or a weekly limit.' },
+    }, ['dateA', 'shiftA', 'staffA', 'dateB', 'shiftB', 'staffB']),
+    annotations: changesSchedule,
+    write: true,
+    notify: false,
+    call: 'swapShifts',
+  },
+  {
+    name: 'notify_open_shift',
+    title: 'Email staff about an open shift',
+    description: 'Email people about one open shift using the same Gmail SMTP account as the website. There is no SMS. Recipients default to suggest_coverage best fits (eligible true). Pass staffIds to choose others. Returns the exact recipients and text without sending unless confirm is true. Requires MCP_ALLOW_NOTIFY=true. Nothing is sent when SMTP_USER and SMTP_PASS are unset.',
+    inputSchema: objectSchema({
+      date, shift,
+      staffIds: { type: 'array', items: { type: 'string' }, description: 'Who to email. Omit to use the eligible people from suggest_coverage.' },
+      message: { type: 'string', description: 'Replaces the default open-shift text. 2000 characters at most.' },
+      confirm: { type: 'boolean', description: 'Send the email. Omit or false to preview only.' },
+    }, ['date', 'shift']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    write: false,
+    notify: true,
+    call: 'notifyOpenShift',
+  },
+  {
+    name: 'notify_staff',
+    title: 'Email specific staff',
+    description: 'Email specific people, for example to confirm an assignment or a call-out. Uses the website Gmail SMTP account. There is no SMS. Returns the exact recipients and text without sending unless confirm is true. Requires MCP_ALLOW_NOTIFY=true.',
+    inputSchema: objectSchema({
+      staffIds: { type: 'array', items: { type: 'string' }, description: 'Who to email.' },
+      message: { type: 'string', description: 'The email body. Required. 2000 characters at most.' },
+      confirm: { type: 'boolean', description: 'Send the email. Omit or false to preview only.' },
+    }, ['staffIds', 'message']),
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    write: false,
+    notify: true,
+    call: 'notifyStaff',
   },
 ]
 
-export function visibleTools(allowWrites: boolean): ToolDef[] {
-  return TOOLS.filter((tool) => allowWrites || !tool.write)
+export function visibleTools(allowWrites: boolean, allowNotify = false): ToolDef[] {
+  return TOOLS.filter((tool) => (allowWrites || !tool.write) && (allowNotify || !tool.notify))
 }
 
 export function findTool(name: string): ToolDef | undefined {

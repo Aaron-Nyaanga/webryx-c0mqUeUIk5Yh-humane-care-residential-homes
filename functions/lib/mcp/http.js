@@ -103,11 +103,14 @@ function serviceFor(env, injected) {
     }
     return (0, service_1.createStaffingService)((0, adminStore_1.createAdminStore)(env.clientId, env.appId));
 }
-function instructions(allowWrites) {
+function instructions(allowWrites, allowNotify) {
     const writes = allowWrites
-        ? 'Write tools are on: approve or decline shift requests, record or undo call-outs, and keep someone on a shift.'
-        : 'Write tools are off. Set MCP_ALLOW_WRITES=true on the server to change data.';
-    return `Humane Care staffing for one home. ${writes} Reads cover staff, the draft and posted schedule, shift requests, call-outs, availability, and coverage suggestions. Writes follow the admin schedule page, update the draft and the posted schedule together, and do not send email. Staff see the result in the portal. A call-out opens a spot; there is no separate coverage flag.`;
+        ? 'Write tools are on: assign, remove, and swap shifts, and decide shift requests and call-outs.'
+        : 'Write tools are off. Set MCP_ALLOW_WRITES=true on the server to change the schedule.';
+    const notify = allowNotify
+        ? 'Email tools are on. They preview unless confirm is true, and they send only when SMTP_USER and SMTP_PASS are set.'
+        : 'Email tools are off. Set MCP_ALLOW_NOTIFY=true to preview or send staff email.';
+    return `Humane Care staffing for one home. ${writes} ${notify} Reads cover staff, the draft and posted schedule, shift requests, call-outs, availability, and coverage suggestions. Schedule writes update the draft and the posted copy together. A call-out opens a spot; there is no separate coverage flag.`;
 }
 function toolResult(ok, text, data) {
     return Object.assign(Object.assign({ content: [{ type: 'text', text }] }, (ok && data && typeof data === 'object' ? { structuredContent: data } : {})), { isError: !ok });
@@ -221,13 +224,13 @@ async function dispatch(method, params, id, env, service) {
             protocolVersion: (0, protocol_1.negotiatedVersion)(params.protocolVersion),
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: 'humane-care-staffing', title: 'Humane Care staffing', version: '1.0.0' },
-            instructions: instructions(env.allowWrites),
+            instructions: instructions(env.allowWrites, env.allowNotify),
         });
     }
     if (method === 'ping' || method === 'logging/setLevel')
         return ok({});
     if (method === 'tools/list')
-        return ok({ tools: (0, tools_1.visibleTools)(env.allowWrites).map(tools_1.toolDescriptor) });
+        return ok({ tools: (0, tools_1.visibleTools)(env.allowWrites, env.allowNotify).map(tools_1.toolDescriptor) });
     if (method === 'tools/call') {
         if (typeof params.name !== 'string' || !params.name)
             return { status: 200, body: rpcError(id, -32602, 'Tool name is required.') };
@@ -240,6 +243,8 @@ async function dispatch(method, params, id, env, service) {
             return { status: 200, body: rpcError(id, -32602, `Unknown tool: ${params.name}`) };
         if (tool.write && !env.allowWrites)
             return ok(toolResult(false, 'Writes are turned off. Set MCP_ALLOW_WRITES=true on the server to allow this.'));
+        if (tool.notify && !env.allowNotify)
+            return ok(toolResult(false, 'Email is turned off. Set MCP_ALLOW_NOTIFY=true on the server to preview or send.'));
         try {
             const outcome = await service[tool.call](args);
             if (!outcome.ok)

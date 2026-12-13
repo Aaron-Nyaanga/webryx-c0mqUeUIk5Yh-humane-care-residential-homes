@@ -5,6 +5,8 @@ exports.unconfiguredStaffingService = unconfiguredStaffingService;
 const actions_1 = require("./actions");
 const clock_1 = require("./clock");
 const errors_1 = require("./errors");
+const fill_1 = require("./fill");
+const notify_1 = require("./notify");
 const queries_1 = require("./queries");
 function wrap(fn) {
     return async (args) => {
@@ -18,7 +20,7 @@ function wrap(fn) {
         }
     };
 }
-function createStaffingService(store, clock = (0, clock_1.systemClock)()) {
+function createStaffingService(store, clock = (0, clock_1.systemClock)(), mail = (0, notify_1.createMailProvider)()) {
     return {
         listStaff: wrap((args) => (0, queries_1.listStaff)(store, args)),
         getSchedule: wrap((args) => (0, queries_1.getSchedule)(store, args, clock)),
@@ -32,6 +34,11 @@ function createStaffingService(store, clock = (0, clock_1.systemClock)()) {
         recordCallOut: wrap((args) => (0, actions_1.recordCallOut)(store, args, clock)),
         keepOnShift: wrap((args) => (0, actions_1.keepOnShift)(store, args)),
         undoCallOut: wrap((args) => (0, actions_1.undoCallOut)(store, args)),
+        assignToShift: wrap((args) => (0, fill_1.assignToShift)(store, args)),
+        removeFromShift: wrap((args) => (0, fill_1.removeFromShift)(store, args)),
+        swapShifts: wrap((args) => (0, fill_1.swapShifts)(store, args)),
+        notifyOpenShift: wrap((args) => (0, notify_1.notifyOpenShift)(store, args, clock, mail)),
+        notifyStaff: wrap((args) => (0, notify_1.notifyStaff)(store, args, mail)),
     };
 }
 function unconfiguredStaffingService(message) {
@@ -49,6 +56,11 @@ function unconfiguredStaffingService(message) {
         recordCallOut: fail,
         keepOnShift: fail,
         undoCallOut: fail,
+        assignToShift: fail,
+        removeFromShift: fail,
+        swapShifts: fail,
+        notifyOpenShift: fail,
+        notifyStaff: fail,
     };
 }
 //# sourceMappingURL=service.js.map

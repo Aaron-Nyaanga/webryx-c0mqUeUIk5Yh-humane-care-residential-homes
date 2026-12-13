@@ -14,6 +14,7 @@ export const APP_RE = /^Wry9mKq4xPn2[A-Za-z0-9_-]*$/
 export interface McpEnv {
   token: string | undefined
   allowWrites: boolean
+  allowNotify: boolean
   clientId: string | undefined
   appId: string | undefined
   allowedOrigins: string[]
@@ -34,6 +35,7 @@ export function readMcpEnv(source: NodeJS.ProcessEnv = process.env): McpEnv {
   return {
     token: readVar(source, 'MCP_API_TOKEN'),
     allowWrites: readVar(source, 'MCP_ALLOW_WRITES')?.toLowerCase() === 'true',
+    allowNotify: readVar(source, 'MCP_ALLOW_NOTIFY')?.toLowerCase() === 'true',
     clientId: readVar(source, 'MCP_CLIENT_ID'),
     appId: readVar(source, 'MCP_APP_ID'),
     allowedOrigins: [...DEFAULT_ORIGINS, ...extra],

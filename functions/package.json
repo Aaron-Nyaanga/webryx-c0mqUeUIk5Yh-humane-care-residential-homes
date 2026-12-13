@@ -8,6 +8,7 @@
     "shell": "npm run build && firebase functions:shell",
     "start": "npm run shell",
     "test": "npm run build && node --test --test-concurrency=1 test/*.test.js",
+    "test:emulator": "cd .. && npx -y firebase-tools@13 emulators:exec --only firestore --project demo-humane \"node --test --test-concurrency=1 functions/test/emulator.test.js\"",
     "deploy": "npm ci && npm run build && firebase deploy --project webmint-83535 --only \"functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess,functions:CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp\"",
     "logs": "firebase functions:log"
   },
