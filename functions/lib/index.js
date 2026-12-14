@@ -33,10 +33,14 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const http_1 = require("./mcp/http");
+const adminStore_1 = require("./staffing/adminStore");
+const clock_1 = require("./staffing/clock");
+const notify_1 = require("./staffing/notify");
+const reminders_1 = require("./staffing/reminders");
 const firestore_1 = require("firebase-admin/firestore");
 const nodemailer = __importStar(require("nodemailer"));
 const crypto_1 = require("crypto");
@@ -67,6 +71,12 @@ async function requireManager(data, context) {
     if (((_a = snapshot.data()) === null || _a === void 0 ? void 0 : _a.role) !== 'manager') {
         throw new functions.https.HttpsError('permission-denied', 'Managers only');
     }
+}
+// Logins live in this app's tenant, the same one the manager signed in through
+function loginsFor(context) {
+    var _a;
+    const tenant = (_a = context.auth.token.firebase) === null || _a === void 0 ? void 0 : _a.tenant;
+    return tenant ? admin.auth().tenantManager().authForTenant(tenant) : admin.auth();
 }
 // ─── 1. Contact Form Email ───────────────────────────────────────────────────
 exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = functions.https.onCall(async (data, context) => {
@@ -227,7 +237,7 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = functions.https.onCall(asyn
 // Gives a staff member a login, or turns it off. The website then sends Firebase's
 // "set your password" email, so nobody else ever knows the password.
 exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async (data, context) => {
-    var _a, _b, _c;
+    var _a, _b;
     await requireManager(data, context);
     const { clientId, appId, staffId, enabled } = data;
     if (typeof staffId !== 'string' || !/^[A-Za-z0-9]+$/.test(staffId) || typeof enabled !== 'boolean') {
@@ -238,14 +248,12 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
     const staff = (await staffRef.get()).data();
     if (!staff)
         throw new functions.https.HttpsError('not-found', 'Staff member not found');
-    // Logins live in this app's tenant, the same one the manager signed in through
-    const tenant = (_a = context.auth.token.firebase) === null || _a === void 0 ? void 0 : _a.tenant;
-    const auth = tenant ? admin.auth().tenantManager().authForTenant(tenant) : admin.auth();
+    const auth = loginsFor(context);
     const now = firestore_1.FieldValue.serverTimestamp();
     if (!enabled) {
         if (staff.uid) {
             const userRef = app.collection('users').doc(staff.uid);
-            if (((_b = (await userRef.get()).data()) === null || _b === void 0 ? void 0 : _b.role) === 'manager') {
+            if (((_a = (await userRef.get()).data()) === null || _a === void 0 ? void 0 : _a.role) === 'manager') {
                 throw new functions.https.HttpsError('failed-precondition', "A manager's login can't be turned off here.");
             }
             await userRef.set({ role: 'none', updatedAt: now }, { merge: true });
@@ -274,7 +282,7 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
             throw new functions.https.HttpsError('already-exists', 'Another staff member already uses this email.');
         }
     }
-    const isManager = !!uid && ((_c = (await app.collection('users').doc(uid).get()).data()) === null || _c === void 0 ? void 0 : _c.role) === 'manager';
+    const isManager = !!uid && ((_b = (await app.collection('users').doc(uid).get()).data()) === null || _b === void 0 ? void 0 : _b.role) === 'manager';
     const password = (0, crypto_1.randomBytes)(24).toString('base64url');
     if (!uid) {
         uid = (await auth.createUser({ email, displayName: staff.name, password })).uid;
@@ -292,6 +300,54 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
     await batch.commit();
     return { success: true, email, isManager };
 });
+// Changes the email a staff member signs in with. The old password stops working, and the website
+// then sends the new address a "set your password" email.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = functions.https.onCall(async (data, context) => {
+    var _a;
+    await requireManager(data, context);
+    const { clientId, appId, staffId } = data;
+    const email = String(data.email || '').trim().toLowerCase();
+    if (typeof staffId !== 'string' || !/^[A-Za-z0-9]+$/.test(staffId) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new functions.https.HttpsError('invalid-argument', 'Enter a valid email address.');
+    }
+    const app = admin.firestore().doc(`clients/${clientId}/apps/${appId}`);
+    const staffRef = app.collection('staff').doc(staffId);
+    const staff = (await staffRef.get()).data();
+    if (!(staff === null || staff === void 0 ? void 0 : staff.uid))
+        throw new functions.https.HttpsError('failed-precondition', 'This person has no login yet. Edit their email and save instead.');
+    const userRef = app.collection('users').doc(staff.uid);
+    if (((_a = (await userRef.get()).data()) === null || _a === void 0 ? void 0 : _a.role) === 'manager') {
+        throw new functions.https.HttpsError('failed-precondition', "A manager's email can't be changed here.");
+    }
+    const taken = () => new functions.https.HttpsError('already-exists', 'Someone else already uses that email.');
+    const sameEmail = await app.collection('staff').where('email', '==', email).get();
+    if (sameEmail.docs.some((d) => d.id !== staffId))
+        throw taken();
+    const auth = loginsFor(context);
+    const before = (await auth.getUser(staff.uid)).email;
+    try {
+        await auth.updateUser(staff.uid, { email, emailVerified: false, password: (0, crypto_1.randomBytes)(24).toString('base64url') });
+    }
+    catch (err) {
+        if (err.code === 'auth/email-already-exists')
+            throw taken();
+        throw err;
+    }
+    try {
+        const now = firestore_1.FieldValue.serverTimestamp();
+        const batch = admin.firestore().batch();
+        batch.update(userRef, { email, updatedAt: now });
+        batch.update(staffRef, { email, updatedAt: now });
+        await batch.commit();
+    }
+    catch (err) {
+        // Keep the login and the staff record on the same address
+        await auth.updateUser(staff.uid, { email: before });
+        throw err;
+    }
+    await auth.revokeRefreshTokens(staff.uid);
+    return { success: true, email, hasAccess: staff.hasAccess === true };
+});
 // Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
 // Deploy this function to Firebase. The website is on Vercel: client/vercel.json
 // proxies https://humanecareresidentialhomes.com/mcp to this function on the
@@ -302,4 +358,16 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
 exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
     .region('us-central1')
     .https.onRequest((req, res) => (0, http_1.handleMcpHttp)(req, res));
+// Emails staff who haven't set next month's availability. Uses the same MCP_CLIENT_ID and MCP_APP_ID.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = functions
+    .region('us-central1')
+    .runWith({ timeoutSeconds: 540 })
+    .pubsub.schedule(reminders_1.REMINDER_SCHEDULE)
+    .timeZone('America/New_York')
+    .onRun(async () => {
+    const [clientId, appId] = [process.env.MCP_CLIENT_ID || '', process.env.MCP_APP_ID || ''].map((id) => id.trim());
+    if (!/^CGE0MOVxp3Vb[A-Za-z0-9_-]*$/.test(clientId) || !/^Wry9mKq4xPn2[A-Za-z0-9_-]*$/.test(appId))
+        throw new Error('Unknown app');
+    console.log('Availability reminders:', await (0, reminders_1.sendAvailabilityReminders)((0, adminStore_1.createAdminStore)(clientId, appId), (0, clock_1.systemClock)(), (0, notify_1.createMailProvider)()));
+});
 //# sourceMappingURL=index.js.map

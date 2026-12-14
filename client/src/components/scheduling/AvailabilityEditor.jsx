@@ -118,7 +118,7 @@ export default function AvailabilityEditor({ staffId, isManager = false }) {
         <section className={`${cardClass} max-w-4xl`}>
           <h3 className="font-semibold text-gray-800">Shifts for the month</h3>
           <p className="text-sm text-gray-500 mb-4">
-            Choose a shift, then tap every date {isManager ? 'they' : 'you'} can work it. Tap again to remove it. Please finish by the 15th of the month before. Dates left blank won&apos;t be scheduled.
+            Choose a shift, then tap every date {isManager ? 'they' : 'you'} can work it. Tap again to remove it. Please finish by the 20th of the month before. Dates left blank won&apos;t be scheduled.
           </p>
           <MonthPicker month={month} onChange={(m) => { setMonth(m); setNotice(null) }} />
           <fieldset disabled={locked || busy || monthly === undefined} className="mt-4 disabled:opacity-60">
@@ -156,7 +156,7 @@ export default function AvailabilityEditor({ staffId, isManager = false }) {
           <section className={cardClass}>
             <h3 className="font-semibold text-gray-800">2. Confirm the month</h3>
             <p className="text-sm text-gray-500 mb-4">
-              Please confirm by the 15th of the month before. Tap any dates you can&apos;t work.
+              Please confirm by the 20th of the month before. Tap any dates you can&apos;t work.
             </p>
             <MonthPicker month={month} onChange={(m) => { setMonth(m); setNotice(null) }} />
             <div className="grid grid-cols-7 gap-1 mt-4 text-center">

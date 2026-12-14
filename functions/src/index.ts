@@ -1,6 +1,10 @@
 import * as functions from 'firebase-functions'
 import * as admin from 'firebase-admin'
 import { handleMcpHttp } from './mcp/http'
+import { createAdminStore } from './staffing/adminStore'
+import { systemClock } from './staffing/clock'
+import { createMailProvider } from './staffing/notify'
+import { REMINDER_SCHEDULE, sendAvailabilityReminders } from './staffing/reminders'
 import { FieldValue } from 'firebase-admin/firestore'
 import * as nodemailer from 'nodemailer'
 import { randomBytes } from 'crypto'
@@ -33,6 +37,12 @@ async function requireManager(data: any, context: functions.https.CallableContex
   if (snapshot.data()?.role !== 'manager') {
     throw new functions.https.HttpsError('permission-denied', 'Managers only')
   }
+}
+
+// Logins live in this app's tenant, the same one the manager signed in through
+function loginsFor(context: functions.https.CallableContext) {
+  const tenant = context.auth!.token.firebase?.tenant
+  return tenant ? admin.auth().tenantManager().authForTenant(tenant) : admin.auth()
 }
 
 // ─── 1. Contact Form Email ───────────────────────────────────────────────────
@@ -233,9 +243,7 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
   const staff = (await staffRef.get()).data()
   if (!staff) throw new functions.https.HttpsError('not-found', 'Staff member not found')
 
-  // Logins live in this app's tenant, the same one the manager signed in through
-  const tenant = context.auth!.token.firebase?.tenant
-  const auth = tenant ? admin.auth().tenantManager().authForTenant(tenant) : admin.auth()
+  const auth = loginsFor(context)
   const now = FieldValue.serverTimestamp()
 
   if (!enabled) {
@@ -289,6 +297,51 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
   return { success: true, email, isManager }
 })
 
+// Changes the email a staff member signs in with. The old password stops working, and the website
+// then sends the new address a "set your password" email.
+export const CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = functions.https.onCall(async (data: any, context) => {
+  await requireManager(data, context)
+  const { clientId, appId, staffId } = data
+  const email = String(data.email || '').trim().toLowerCase()
+  if (typeof staffId !== 'string' || !/^[A-Za-z0-9]+$/.test(staffId) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new functions.https.HttpsError('invalid-argument', 'Enter a valid email address.')
+  }
+
+  const app = admin.firestore().doc(`clients/${clientId}/apps/${appId}`)
+  const staffRef = app.collection('staff').doc(staffId)
+  const staff = (await staffRef.get()).data()
+  if (!staff?.uid) throw new functions.https.HttpsError('failed-precondition', 'This person has no login yet. Edit their email and save instead.')
+  const userRef = app.collection('users').doc(staff.uid)
+  if ((await userRef.get()).data()?.role === 'manager') {
+    throw new functions.https.HttpsError('failed-precondition', "A manager's email can't be changed here.")
+  }
+  const taken = () => new functions.https.HttpsError('already-exists', 'Someone else already uses that email.')
+  const sameEmail = await app.collection('staff').where('email', '==', email).get()
+  if (sameEmail.docs.some((d) => d.id !== staffId)) throw taken()
+
+  const auth = loginsFor(context)
+  const before = (await auth.getUser(staff.uid)).email
+  try {
+    await auth.updateUser(staff.uid, { email, emailVerified: false, password: randomBytes(24).toString('base64url') })
+  } catch (err: any) {
+    if (err.code === 'auth/email-already-exists') throw taken()
+    throw err
+  }
+  try {
+    const now = FieldValue.serverTimestamp()
+    const batch = admin.firestore().batch()
+    batch.update(userRef, { email, updatedAt: now })
+    batch.update(staffRef, { email, updatedAt: now })
+    await batch.commit()
+  } catch (err) {
+    // Keep the login and the staff record on the same address
+    await auth.updateUser(staff.uid, { email: before })
+    throw err
+  }
+  await auth.revokeRefreshTokens(staff.uid)
+  return { success: true, email, hasAccess: staff.hasAccess === true }
+})
+
 // Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
 // Deploy this function to Firebase. The website is on Vercel: client/vercel.json
 // proxies https://humanecareresidentialhomes.com/mcp to this function on the
@@ -299,3 +352,15 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
   .region('us-central1')
   .https.onRequest((req, res) => handleMcpHttp(req, res))
+
+// Emails staff who haven't set next month's availability. Uses the same MCP_CLIENT_ID and MCP_APP_ID.
+export const CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = functions
+  .region('us-central1')
+  .runWith({ timeoutSeconds: 540 })
+  .pubsub.schedule(REMINDER_SCHEDULE)
+  .timeZone('America/New_York')
+  .onRun(async () => {
+    const [clientId, appId] = [process.env.MCP_CLIENT_ID || '', process.env.MCP_APP_ID || ''].map((id) => id.trim())
+    if (!/^CGE0MOVxp3Vb[A-Za-z0-9_-]*$/.test(clientId) || !/^Wry9mKq4xPn2[A-Za-z0-9_-]*$/.test(appId)) throw new Error('Unknown app')
+    console.log('Availability reminders:', await sendAvailabilityReminders(createAdminStore(clientId, appId), systemClock(), createMailProvider()))
+  })
