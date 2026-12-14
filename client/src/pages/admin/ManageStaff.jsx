@@ -12,6 +12,7 @@ import { Notice, buttonClass, cardClass, inputClass, isPhone, matchesSearch, qui
 const blank = { name: '', email: '', phone: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
 
 function StaffForm({ person, onClose, onSaved }) {
+  const { resetPassword } = useAuth()
   const [form, setForm] = useState({ ...blank, ...person, maxHours: person.maxHours ?? '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -23,6 +24,7 @@ function StaffForm({ person, onClose, onSaved }) {
     const email = form.email.trim().toLowerCase()
     if (!form.name.trim()) return setError('Enter a name.')
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter a valid email address.')
+    if (person.uid && !email) return setError('Enter an email. They sign in with it.')
     if (maxHours !== null && !(maxHours >= 4 && maxHours <= 84)) return setError('Weekly hours must be between 4 and 84, or blank for no limit.')
     const phone = form.phone.trim()
     if (phone && !isPhone(phone)) return setError('Enter a phone number with area code, or leave it blank.')
@@ -37,11 +39,31 @@ function StaffForm({ person, onClose, onSaved }) {
       active: form.active,
       updatedAt: serverTimestamp(),
     }
+    const newLogin = Boolean(person.uid) && email !== person.email
+    if (newLogin && !window.confirm(`Change ${person.name}'s login to ${email}? Their old email and password will stop working.`)) return
     setBusy(true)
+    if (newLogin) {
+      try {
+        await httpsCallable(functions, fnName('changeStaffEmail'))({ ...appIds, staffId: person.id, email })
+      } catch (err) {
+        console.error('Failed to change email:', err)
+        const known = ['functions/failed-precondition', 'functions/already-exists', 'functions/invalid-argument'].includes(err.code)
+        setError(known ? err.message : 'The email could not be changed. Please try again.')
+        setBusy(false)
+        return
+      }
+    }
     try {
       if (person.id) await updateDoc(appDoc('staff', person.id), record)
       else await addDoc(appColl('staff'), { ...record, createdAt: serverTimestamp() })
-      onSaved(`${record.name} saved.`)
+      if (!newLogin || !person.hasAccess) return onSaved(`${record.name} saved.`)
+      try {
+        await resetPassword(email)
+        onSaved(`${record.name} saved. We emailed ${email} a link to set a new password.`)
+      } catch (err) {
+        console.error('Failed to send password email:', err)
+        onSaved(`${record.name} saved, but the password email didn't send. Click Resend invite.`)
+      }
     } catch (err) {
       console.error('Failed to save staff member:', err)
       setError('That could not be saved. Please try again.')
@@ -61,12 +83,11 @@ function StaffForm({ person, onClose, onSaved }) {
           Email
           <input
             type="email"
-            className={`${inputClass} disabled:bg-gray-100`}
+            className={inputClass}
             value={form.email}
             onChange={set('email')}
-            disabled={Boolean(person.uid)}
           />
-          {person.uid && <span className="text-xs text-gray-500">This is their login, so it can&apos;t be changed here.</span>}
+          {person.uid && <span className="text-xs text-gray-500">They sign in with this. If you change it, they&apos;ll need to set a new password.</span>}
         </label>
         <label className="text-sm text-gray-700">
           Phone (optional)
@@ -89,7 +110,7 @@ function StaffForm({ person, onClose, onSaved }) {
         <label className="text-sm text-gray-700">
           Most hours per week (optional)
           <input type="number" min="4" max="84" className={inputClass} value={form.maxHours} onChange={set('maxHours')} />
-          <span className="text-xs text-gray-500">Leave blank for no limit. Automatic drafts never go over 40 hours.</span>
+          <span className="text-xs text-gray-500">Leave blank for no limit. Drafts then go over 40 hours only when nobody else can work.</span>
         </label>
         {person.id && (
           <label className="text-sm text-gray-700 flex items-center gap-2">
