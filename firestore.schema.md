@@ -60,4 +60,5 @@ Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm),
 - published/{home_month}: the posted copy staff can read, plus people ({ staffId: { name, job } }) and publishedAt
 - shiftRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "approved" | "declined"), createdAt, decidedAt
 - callOutRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "confirmed" | "kept"), createdAt, decidedAt. Sent by the employee, or written when a manager records a call-out.
+- availabilityReminders/{date}: month, startedAt or finishedAt, sent ([staffId]), failed ([staffId]). Written by the reminder function so a day is never sent twice.
 - settings/scheduling: callOutPhone, updatedAt. Staff can read it.

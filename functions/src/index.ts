@@ -1,6 +1,10 @@
 import * as functions from 'firebase-functions'
 import * as admin from 'firebase-admin'
 import { handleMcpHttp } from './mcp/http'
+import { createAdminStore } from './staffing/adminStore'
+import { systemClock } from './staffing/clock'
+import { createMailProvider } from './staffing/notify'
+import { REMINDER_SCHEDULE, sendAvailabilityReminders } from './staffing/reminders'
 import { FieldValue } from 'firebase-admin/firestore'
 import * as nodemailer from 'nodemailer'
 import { randomBytes } from 'crypto'
@@ -299,3 +303,15 @@ export const CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(a
 export const CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
   .region('us-central1')
   .https.onRequest((req, res) => handleMcpHttp(req, res))
+
+// Emails staff who haven't set next month's availability. Uses the same MCP_CLIENT_ID and MCP_APP_ID.
+export const CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = functions
+  .region('us-central1')
+  .runWith({ timeoutSeconds: 540 })
+  .pubsub.schedule(REMINDER_SCHEDULE)
+  .timeZone('America/New_York')
+  .onRun(async () => {
+    const [clientId, appId] = [process.env.MCP_CLIENT_ID || '', process.env.MCP_APP_ID || ''].map((id) => id.trim())
+    if (!/^CGE0MOVxp3Vb[A-Za-z0-9_-]*$/.test(clientId) || !/^Wry9mKq4xPn2[A-Za-z0-9_-]*$/.test(appId)) throw new Error('Unknown app')
+    console.log('Availability reminders:', await sendAvailabilityReminders(createAdminStore(clientId, appId), systemClock(), createMailProvider()))
+  })

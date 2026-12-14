@@ -33,10 +33,14 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const http_1 = require("./mcp/http");
+const adminStore_1 = require("./staffing/adminStore");
+const clock_1 = require("./staffing/clock");
+const notify_1 = require("./staffing/notify");
+const reminders_1 = require("./staffing/reminders");
 const firestore_1 = require("firebase-admin/firestore");
 const nodemailer = __importStar(require("nodemailer"));
 const crypto_1 = require("crypto");
@@ -302,4 +306,16 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
 exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = functions
     .region('us-central1')
     .https.onRequest((req, res) => (0, http_1.handleMcpHttp)(req, res));
+// Emails staff who haven't set next month's availability. Uses the same MCP_CLIENT_ID and MCP_APP_ID.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = functions
+    .region('us-central1')
+    .runWith({ timeoutSeconds: 540 })
+    .pubsub.schedule(reminders_1.REMINDER_SCHEDULE)
+    .timeZone('America/New_York')
+    .onRun(async () => {
+    const [clientId, appId] = [process.env.MCP_CLIENT_ID || '', process.env.MCP_APP_ID || ''].map((id) => id.trim());
+    if (!/^CGE0MOVxp3Vb[A-Za-z0-9_-]*$/.test(clientId) || !/^Wry9mKq4xPn2[A-Za-z0-9_-]*$/.test(appId))
+        throw new Error('Unknown app');
+    console.log('Availability reminders:', await (0, reminders_1.sendAvailabilityReminders)((0, adminStore_1.createAdminStore)(clientId, appId), (0, clock_1.systemClock)(), (0, notify_1.createMailProvider)()));
+});
 //# sourceMappingURL=index.js.map
