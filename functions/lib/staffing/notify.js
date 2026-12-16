@@ -33,6 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.EMULATOR_OUTBOX = void 0;
 exports.resetNotifyRateLimit = resetNotifyRateLimit;
 exports.createMailProvider = createMailProvider;
 exports.notifyOpenShift = notifyOpenShift;
@@ -53,7 +54,20 @@ const sentAt = [];
 function resetNotifyRateLimit() {
     sentAt.length = 0;
 }
+/** Where test email goes on the local emulator, which must never reach a real inbox. */
+exports.EMULATOR_OUTBOX = 'emulatorOutbox';
 function createMailProvider(env = process.env) {
+    if (env.FUNCTIONS_EMULATOR === 'true') {
+        return {
+            name: 'emulator outbox',
+            configured: true,
+            async send(message) {
+                // Loaded only here, so unit tests don't need Firestore
+                const { getFirestore, FieldValue } = await Promise.resolve().then(() => __importStar(require('firebase-admin/firestore')));
+                await getFirestore().collection(exports.EMULATOR_OUTBOX).add(Object.assign(Object.assign({}, message), { at: FieldValue.serverTimestamp() }));
+            },
+        };
+    }
     const user = (env.SMTP_USER || '').trim();
     const pass = (env.SMTP_PASS || '').replace(/\s/g, '');
     if (!user || !pass) {

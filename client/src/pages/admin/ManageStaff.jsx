@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { addDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore'
 import { httpsCallable } from 'firebase/functions'
 import { appColl, appDoc, appIds, fnName, functions } from '../../firebase/config'
-import { useAuth } from '../../context/AuthContext'
 import { useList, useRecord } from '../../scheduling/data'
 import { JOBS, SHIFTS, formatDate, formatTimes, usualTimes } from '../../scheduling/rules'
 import AvailabilityEditor from '../../components/scheduling/AvailabilityEditor'
@@ -12,7 +11,6 @@ import { Notice, buttonClass, cardClass, inputClass, isPhone, matchesSearch, qui
 const blank = { name: '', email: '', phone: '', job: 'dsp', employment: 'part', maxHours: '', guaranteed: {}, active: true }
 
 function StaffForm({ person, onClose, onSaved }) {
-  const { resetPassword } = useAuth()
   const [form, setForm] = useState({ ...blank, ...person, maxHours: person.maxHours ?? '' })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -42,9 +40,10 @@ function StaffForm({ person, onClose, onSaved }) {
     const newLogin = Boolean(person.uid) && email !== person.email
     if (newLogin && !window.confirm(`Change ${person.name}'s login to ${email}? Their old email and password will stop working.`)) return
     setBusy(true)
+    let emailed
     if (newLogin) {
       try {
-        await httpsCallable(functions, fnName('changeStaffEmail'))({ ...appIds, staffId: person.id, email })
+        ({ data: { emailed } } = await httpsCallable(functions, fnName('changeStaffEmail'))({ ...appIds, staffId: person.id, email, sendEmail: true }))
       } catch (err) {
         console.error('Failed to change email:', err)
         const known = ['functions/failed-precondition', 'functions/already-exists', 'functions/invalid-argument'].includes(err.code)
@@ -57,13 +56,9 @@ function StaffForm({ person, onClose, onSaved }) {
       if (person.id) await updateDoc(appDoc('staff', person.id), record)
       else await addDoc(appColl('staff'), { ...record, createdAt: serverTimestamp() })
       if (!newLogin || !person.hasAccess) return onSaved(`${record.name} saved.`)
-      try {
-        await resetPassword(email)
-        onSaved(`${record.name} saved. We emailed ${email} a link to set a new password.`)
-      } catch (err) {
-        console.error('Failed to send password email:', err)
-        onSaved(`${record.name} saved, but the password email didn't send. Click Resend invite.`)
-      }
+      onSaved(emailed
+        ? `${record.name} saved. We emailed ${email} a link to set a new password.`
+        : `${record.name} saved, but the password email didn't send. Click Resend invite.`)
     } catch (err) {
       console.error('Failed to save staff member:', err)
       setError('That could not be saved. Please try again.')
@@ -167,7 +162,6 @@ function CallOutPhone({ saved }) {
 }
 
 export default function ManageStaff() {
-  const { resetPassword } = useAuth()
   const staff = useList('staff')
   const schedules = useList('schedules')
   const settings = useRecord('settings', 'scheduling')
@@ -182,13 +176,11 @@ export default function ManageStaff() {
     setBusyId(person.id)
     setNotice(null)
     try {
-      const { data } = await httpsCallable(functions, fnName('setStaffAccess'))({ ...appIds, staffId: person.id, enabled })
+      const { data } = await httpsCallable(functions, fnName('setStaffAccess'))({ ...appIds, staffId: person.id, enabled, sendEmail: true })
       if (!enabled) setNotice({ text: `${person.name} can no longer sign in.` })
       else if (data.isManager) setNotice({ text: `${person.name} is linked to their manager login.` })
-      else {
-        await resetPassword(data.email)
-        setNotice({ text: `Invite sent to ${data.email}. The email asks them to set a password.` })
-      }
+      else if (data.emailed) setNotice({ text: `Invite sent to ${data.email} from support@humanecarerh.com. It asks them to choose a password.` })
+      else setNotice({ error: true, text: `${person.name} has a login, but the invite email didn't send. Click Resend invite.` })
     } catch (err) {
       console.error('Failed to change access:', err)
       const known = ['functions/failed-precondition', 'functions/already-exists'].includes(err.code)
@@ -199,13 +191,17 @@ export default function ManageStaff() {
   }
 
   const resendInvite = async (person) => {
+    setBusyId(person.id)
     setNotice(null)
     try {
-      await resetPassword(person.email)
-      setNotice({ text: `Password email sent to ${person.email}.` })
+      const { data } = await httpsCallable(functions, fnName('sendStaffInvite'))({ ...appIds, staffId: person.id })
+      setNotice({ text: `Password email sent to ${data.email}.` })
     } catch (err) {
       console.error('Failed to send password email:', err)
-      setNotice({ error: true, text: 'The email could not be sent. Please try again in a few minutes.' })
+      const known = ['functions/failed-precondition', 'functions/unavailable'].includes(err.code)
+      setNotice({ error: true, text: known ? err.message : 'The email could not be sent. Please try again in a few minutes.' })
+    } finally {
+      setBusyId(null)
     }
   }
 
@@ -292,7 +288,7 @@ export default function ManageStaff() {
                 <button type="button" className={quietButtonClass} onClick={() => { setNotice(null); setEditing(person) }}>Edit</button>
                 <button type="button" className={quietButtonClass} onClick={() => setAvailabilityFor(person)}>Availability</button>
                 {person.hasAccess && (
-                  <button type="button" className={quietButtonClass} onClick={() => resendInvite(person)}>Resend invite</button>
+                  <button type="button" className={quietButtonClass} disabled={busyId === person.id} onClick={() => resendInvite(person)}>Resend invite</button>
                 )}
                 <button
                   type="button"

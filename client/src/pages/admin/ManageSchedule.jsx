@@ -3,13 +3,14 @@ import { Link } from 'react-router-dom'
 import {
   FieldPath, deleteField, getDoc, runTransaction, serverTimestamp, setDoc, updateDoc,
 } from 'firebase/firestore'
-import { appDoc, db } from '../../firebase/config'
+import { httpsCallable } from 'firebase/functions'
+import { appDoc, appIds, db, fnName, functions } from '../../firebase/config'
 import { useList, useRecord } from '../../scheduling/data'
 import { generateSchedule, neighbourMonths } from '../../scheduling/generate'
 import { reasonsAgainst } from '../../scheduling/suggest'
 import {
   HOME_ID, JOBS, SHIFTS, SHIFT_IDS, TEAMS, addMonths, assignedTo, currentMonth, datesIn,
-  customTimes, findProblems, formatDate, formatMonth, formatTimes, openSpots, scheduleId, shiftsThrough, startDate, timesFor, usualTimes,
+  customTimes, findProblems, shiftsOf, formatDate, formatMonth, formatTimes, openSpots, scheduleId, shiftsThrough, startDate, timesFor, usualTimes,
 } from '../../scheduling/rules'
 import { sentAt } from '../../components/scheduling/CallOutAlerts'
 import HoursTable from '../../components/scheduling/HoursTable'
@@ -51,6 +52,26 @@ const shiftUpdate = (date, shift, ids, times) => [
   new FieldPath('assignments', date, 'times', shift), Object.fromEntries(Object.entries(times ?? {}).filter(([id]) => ids.includes(id))),
 ]
 
+/** Emails staff from the website's address. Saving never waits on email, so a failure only changes the message. */
+const emailStaff = async (name, args) => {
+  try {
+    return (await httpsCallable(functions, fnName(name))({ ...appIds, ...args })).data
+  } catch (err) {
+    console.error('Staff email failed:', err)
+    return null
+  }
+}
+const decisionNote = (result) =>
+  !result ? ' The email to them did not send.' : result.noEmail ? ' They have no email address, so tell them yourself.' : ' They were emailed.'
+
+/** People whose shifts or hours differ between two copies of a month. */
+const changedPeople = (month, before, after) => {
+  const describe = (all, id) => shiftsOf(all, id).filter((s) => s.date.startsWith(month))
+    .map((s) => `${s.date} ${s.shift} ${JSON.stringify(customTimes(all, s.date, s.shift, id) ?? '')}`).join()
+  const ids = new Set([before, after].flatMap((all) => Object.values(all).flatMap((day) => SHIFT_IDS.flatMap((s) => day?.[s] ?? []))))
+  return [...ids].filter((id) => describe(before, id) !== describe(after, id))
+}
+
 const WEEKLY = ['overtime', 'limit'] // Problems about a person's week, not one day
 
 function Stat({ value, label, bad }) {
@@ -80,6 +101,7 @@ export default function ManageSchedule({ start }) {
   const [notice, setNotice] = useState(null)
   const [approving, setApproving] = useState(false)
   const [reviewed, setReviewed] = useState(false)
+  const [sendEmails, setSendEmails] = useState(true)
   const [selected, setSelected] = useState(start ?? `${month}-01`)
   const [onlyProblems, setOnlyProblems] = useState(false)
   const [personId, setPersonId] = useState('')
@@ -163,10 +185,13 @@ export default function ManageSchedule({ start }) {
         'updatedAt', serverTimestamp()
       ))
   }
-  const approve = () =>
-    act(async () => {
+  const approve = async () => {
+    const before = published?.assignments
+    let saved
+    let posted = false
+    await act(async () => {
       // Post what is saved, not what this screen last showed
-      const saved = (await getDoc(appDoc('schedules', scheduleId(month)))).data()
+      saved = (await getDoc(appDoc('schedules', scheduleId(month)))).data()
       await setDoc(appDoc('published', scheduleId(month)), {
         homeId: HOME_ID,
         month,
@@ -176,7 +201,23 @@ export default function ManageSchedule({ start }) {
       })
       setApproving(false)
       setReviewed(false)
-    }, `${formatMonth(month)} is posted. Staff can see it when they sign in.`)
+      posted = true
+    })
+    if (!posted) return
+    const text = `${formatMonth(month)} is posted. Staff can see it when they sign in.`
+    if (!sendEmails) return setNotice({ text })
+    // A first posting goes to everyone; later ones only to people whose shifts changed
+    const staffIds = before ? changedPeople(month, before, saved.assignments) : undefined
+    if (staffIds && !staffIds.length) return setNotice({ text: `${text} Nobody's shifts changed, so no emails were sent.` })
+    setNotice({ text: `${text} Emailing staff...` })
+    const result = await emailStaff('sendScheduleEmails', { month, ...(staffIds ? { staffIds } : {}) })
+    if (!result) return setNotice({ error: true, text: `${text} The emails to staff did not send. Please try posting again later.` })
+    setNotice({
+      error: result.failed > 0,
+      text: `${text} Emailed ${result.sent} ${result.sent === 1 ? 'person' : 'people'}${staffIds ? ' whose shifts changed' : ''}.`
+        + `${result.failed ? ` ${result.failed} did not send.` : ''}${result.skipped ? ` ${result.skipped} have no email address.` : ''}`,
+    })
+  }
 
   // Changes the draft and the posted copy together, so staff see it at once
   const callOutId = (date, shift, staffId) => `${date}_${shift}_${staffId}`
@@ -193,10 +234,11 @@ export default function ManageSchedule({ start }) {
   const nameOf = (id) => staff.find((p) => p.id === id)?.name ?? 'This person'
 
   // Also used to confirm a call-out the employee sent
-  const callOut = (date, shift, staffId, sent = false) => {
+  const callOut = async (date, shift, staffId, sent = false) => {
     if (!window.confirm(`${nameOf(staffId)} called out of ${SHIFTS[shift].name} on ${formatDate(date)}? Staff will see the open spot right away.`)) return
     setReviewed(false)
-    act(() => changeBoth(callOutId(date, shift, staffId), ({ tx, draftRef, postedRef, draft, posted, requestRef, request }) => {
+    let saved = false
+    await act(async () => { await changeBoth(callOutId(date, shift, staffId), ({ tx, draftRef, postedRef, draft, posted, requestRef, request }) => {
       if (sent && request?.status !== 'pending') {
         throw Object.assign(new Error('Call-out changed'), { userMessage: 'They cancelled this call-out, or someone already answered it.' })
       }
@@ -212,7 +254,11 @@ export default function ManageSchedule({ start }) {
       tx.update(postedRef, ...remove(posted.assignments), 'publishedAt', serverTimestamp())
       // Tells the employee they're off, whether or not they sent it from their page
       tx.set(requestRef, { createdAt: serverTimestamp(), ...request, month, date, shift, staffId, status: 'confirmed', decidedAt: serverTimestamp() })
-    }), `${nameOf(staffId)} is off that shift. The open spot is on the posted schedule.`)
+    }); saved = true })
+    if (!saved) return
+    const text = `${nameOf(staffId)} is off that shift. The open spot is on the posted schedule.`
+    if (!sent) return setNotice({ text })
+    setNotice({ text: text + decisionNote(await emailStaff('sendDecisionEmail', { kind: 'callOut', id: callOutId(date, shift, staffId) })) })
   }
   const undoCallOut = ({ date, shift, staffId, times: own }) => {
     setReviewed(false)
@@ -234,14 +280,21 @@ export default function ManageSchedule({ start }) {
     }), `${nameOf(staffId)} is back on that shift. If someone was covering, remove them and post the change.`)
   }
 
-  const answerCallOut = (request, status, text) =>
-    act(() => updateDoc(appDoc('callOutRequests', request.id), { status, decidedAt: serverTimestamp() }), text)
+  const answerCallOut = async (request, status, text) => {
+    let saved = false
+    await act(async () => {
+      await updateDoc(appDoc('callOutRequests', request.id), { status, decidedAt: serverTimestamp() })
+      saved = true
+    })
+    if (saved) setNotice({ text: text + decisionNote(await emailStaff('sendDecisionEmail', { kind: 'callOut', id: request.id })) })
+  }
 
   const spotFor = (all, { date, shift }) => openSpots(month, all).find((s) => s.date === date && s.shift === shift)
-  const decide = (request, accept) => {
+  const decide = async (request, accept) => {
     const offered = accept && spotFor(published.assignments, request)
     if (offered?.partial && !window.confirm(`This spot is only ${formatTimes(offered)}. Approve ${nameOf(request.staffId)} for those hours?`)) return
-    act(async () => {
+    let saved = false
+    await act(async () => {
       const requestRef = appDoc('shiftRequests', request.id)
       const draftRef = appDoc('schedules', scheduleId(month))
       const postedRef = appDoc('published', scheduleId(month))
@@ -272,7 +325,11 @@ export default function ManageSchedule({ start }) {
         }
         tx.update(requestRef, { status: accept ? 'approved' : 'declined', decidedAt: serverTimestamp() })
       })
-    }, accept ? 'Request approved and the posted schedule is updated.' : 'Request declined.')
+      saved = true
+    })
+    if (!saved) return
+    const text = accept ? 'Request approved and the posted schedule is updated.' : 'Request declined.'
+    setNotice({ text: text + decisionNote(await emailStaff('sendDecisionEmail', { kind: 'shiftRequest', id: request.id })) })
   }
 
   const context = { assignments, staff: staff ?? [], weekly, offDates, callOuts }
@@ -411,6 +468,10 @@ export default function ManageSchedule({ start }) {
                   I reviewed these, including any shifts without a nurse and any overtime.
                 </label>
               )}
+              <label className="flex items-start gap-2 text-sm text-gray-800 mt-2">
+                <input type="checkbox" className="w-5 h-5 accent-[#387A74]" checked={sendEmails} onChange={(e) => setSendEmails(e.target.checked)} />
+                {published ? 'Email the people whose shifts changed, with their new list' : 'Email all staff that it\'s posted, with their own shifts'}
+              </label>
               <div className="flex flex-wrap gap-2 mt-4">
                 <button type="button" className={buttonClass} disabled={busy || (problems.length > 0 && !reviewed)} onClick={approve}>
                   Post {formatMonth(month)} for all staff
