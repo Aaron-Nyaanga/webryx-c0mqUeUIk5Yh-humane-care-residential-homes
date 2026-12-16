@@ -31,7 +31,21 @@ export interface MailProvider {
   send(message: OutboundMail): Promise<void>
 }
 
+/** Where test email goes on the local emulator, which must never reach a real inbox. */
+export const EMULATOR_OUTBOX = 'emulatorOutbox'
+
 export function createMailProvider(env: NodeJS.ProcessEnv = process.env): MailProvider {
+  if (env.FUNCTIONS_EMULATOR === 'true') {
+    return {
+      name: 'emulator outbox',
+      configured: true,
+      async send(message) {
+        // Loaded only here, so unit tests don't need Firestore
+        const { getFirestore, FieldValue } = await import('firebase-admin/firestore')
+        await getFirestore().collection(EMULATOR_OUTBOX).add({ ...message, at: FieldValue.serverTimestamp() })
+      },
+    }
+  }
   const user = (env.SMTP_USER || '').trim()
   const pass = (env.SMTP_PASS || '').replace(/\s/g, '')
   if (!user || !pass) {

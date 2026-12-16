@@ -33,19 +33,23 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_availabilityReminders = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_mcp = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendDecisionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendScheduleEmails = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendStaffInvite = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactReply = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendRejectionEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendApprovalEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendCareerEmail = exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = void 0;
 const functions = __importStar(require("firebase-functions"));
 const admin = __importStar(require("firebase-admin"));
 const http_1 = require("./mcp/http");
 const adminStore_1 = require("./staffing/adminStore");
 const clock_1 = require("./staffing/clock");
 const notify_1 = require("./staffing/notify");
+const staffEmail_1 = require("./staffing/staffEmail");
 const reminders_1 = require("./staffing/reminders");
 const firestore_1 = require("firebase-admin/firestore");
 const nodemailer = __importStar(require("nodemailer"));
 const crypto_1 = require("crypto");
 admin.initializeApp();
 function createTransporter() {
+    // The local emulator must never send real email
+    if (process.env.FUNCTIONS_EMULATOR === 'true')
+        return nodemailer.createTransport({ jsonTransport: true });
     return nodemailer.createTransport({
         service: 'gmail',
         auth: {
@@ -77,6 +81,37 @@ function loginsFor(context) {
     var _a;
     const tenant = (_a = context.auth.token.firebase) === null || _a === void 0 ? void 0 : _a.tenant;
     return tenant ? admin.auth().tenantManager().authForTenant(tenant) : admin.auth();
+}
+/** The website a link should open: the live site, or a local one while testing. */
+function siteFor(context) {
+    var _a, _b, _c;
+    const origin = String((_c = (_b = (_a = context.rawRequest) === null || _a === void 0 ? void 0 : _a.headers) === null || _b === void 0 ? void 0 : _b.origin) !== null && _c !== void 0 ? _c : '');
+    if (process.env.FUNCTIONS_EMULATOR === 'true' && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))
+        return origin;
+    return staffEmail_1.SITE;
+}
+/**
+ * Emails a "choose your password" link from the website's own address. The link opens our
+ * reset page directly, with Firebase's one-time code for this login.
+ */
+async function sendPasswordLink(context, email, name, reason) {
+    const firebaseLink = await loginsFor(context).generatePasswordResetLink(email);
+    const code = new URL(firebaseLink).searchParams.get('oobCode');
+    if (!code)
+        throw new Error('Firebase did not return a code');
+    const link = `${siteFor(context)}/reset-password?oobCode=${encodeURIComponent(code)}`;
+    await (0, notify_1.createMailProvider)().send(Object.assign({ to: email }, (0, staffEmail_1.inviteEmail)(name, link, reason)));
+}
+/** Sends the password email, reporting a failure instead of throwing once the login itself is saved. */
+async function trySendPasswordLink(context, email, name, reason) {
+    try {
+        await sendPasswordLink(context, email, name, reason);
+        return true;
+    }
+    catch (err) {
+        console.error('Password email failed:', err instanceof Error ? err.message : err);
+        return false;
+    }
 }
 // ─── 1. Contact Form Email ───────────────────────────────────────────────────
 exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendContactEmail = functions.https.onCall(async (data, context) => {
@@ -298,7 +333,9 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_setStaffAccess = functions.https.onCall(async 
     }, { merge: true });
     batch.update(staffRef, { uid, hasAccess: true });
     await batch.commit();
-    return { success: true, email, isManager };
+    // Older pages send Firebase's email themselves; newer ones ask for ours
+    const emailed = !isManager && data.sendEmail === true ? await trySendPasswordLink(context, email, staff.name, 'invite') : undefined;
+    return { success: true, email, isManager, emailed };
 });
 // Changes the email a staff member signs in with. The old password stops working, and the website
 // then sends the new address a "set your password" email.
@@ -346,7 +383,64 @@ exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_changeStaffEmail = functions.https.onCall(asyn
         throw err;
     }
     await auth.revokeRefreshTokens(staff.uid);
-    return { success: true, email, hasAccess: staff.hasAccess === true };
+    const hasAccess = staff.hasAccess === true;
+    const emailed = hasAccess && data.sendEmail === true ? await trySendPasswordLink(context, email, staff.name, 'emailChanged') : undefined;
+    return { success: true, email, hasAccess, emailed };
+});
+function appStore(data) {
+    const { clientId, appId } = data;
+    return (0, adminStore_1.createAdminStore)(clientId, appId);
+}
+const fail = (err) => new functions.https.HttpsError('failed-precondition', err instanceof Error ? err.message : 'That did not work.');
+// Sends a staff member a new "choose your password" email from the website's address.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendStaffInvite = functions.https.onCall(async (data, context) => {
+    await requireManager(data, context);
+    const { staffId } = data;
+    if (typeof staffId !== 'string' || !/^[A-Za-z0-9]+$/.test(staffId))
+        throw new functions.https.HttpsError('invalid-argument', 'Missing required fields');
+    const staff = await appStore(data).get('staff', staffId);
+    const email = String((staff === null || staff === void 0 ? void 0 : staff.email) || '').trim().toLowerCase();
+    if (!(staff === null || staff === void 0 ? void 0 : staff.uid) || staff.hasAccess !== true || !email)
+        throw new functions.https.HttpsError('failed-precondition', 'This person has no login. Click Invite instead.');
+    try {
+        await sendPasswordLink(context, email, staff.name, 'invite');
+    }
+    catch (err) {
+        console.error('Invite email failed:', err instanceof Error ? err.message : err);
+        throw new functions.https.HttpsError('unavailable', 'The email could not be sent. Please try again in a few minutes.');
+    }
+    return { success: true, email };
+});
+// Tells staff a month was posted, each with their own shifts. staffIds limits it to people whose shifts changed.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendScheduleEmails = functions
+    .runWith({ timeoutSeconds: 300 })
+    .https.onCall(async (data, context) => {
+    await requireManager(data, context);
+    const { month, staffIds } = data;
+    if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)
+        || (staffIds !== undefined && (!Array.isArray(staffIds) || staffIds.length > 500 || staffIds.some((id) => typeof id !== 'string')))) {
+        throw new functions.https.HttpsError('invalid-argument', 'Missing required fields');
+    }
+    try {
+        return await (0, staffEmail_1.sendScheduleEmails)(appStore(data), (0, notify_1.createMailProvider)(), month, staffIds);
+    }
+    catch (err) {
+        throw fail(err);
+    }
+});
+// Tells someone a manager answered their shift request or call-out.
+exports.CGE0MOVxp3Vb_Wry9mKq4xPn2_sendDecisionEmail = functions.https.onCall(async (data, context) => {
+    await requireManager(data, context);
+    const { kind, id } = data;
+    if (!['shiftRequest', 'callOut'].includes(kind) || typeof id !== 'string' || !/^\d{4}-\d{2}-\d{2}_s[1-3]_[A-Za-z0-9]+$/.test(id)) {
+        throw new functions.https.HttpsError('invalid-argument', 'Missing required fields');
+    }
+    try {
+        return await (0, staffEmail_1.sendDecisionEmail)(appStore(data), (0, notify_1.createMailProvider)(), kind, id);
+    }
+    catch (err) {
+        throw fail(err);
+    }
 });
 // Staffing MCP for the owner's assistants. Stateless Streamable HTTP.
 // Deploy this function to Firebase. The website is on Vercel: client/vercel.json

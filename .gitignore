@@ -8,8 +8,10 @@ dist/
 .env.local
 .env.production
 
-# functions/.env holds the SMTP credentials and MUST ship with the deploy
-!functions/.env
+# functions/.env holds passwords and keys. Firebase deploys it from this computer, so it must
+# be here, but never in git: the repository is public. The example file is safe to share.
+functions/.env
+!functions/.env.example
 
 # Logs
 *.log

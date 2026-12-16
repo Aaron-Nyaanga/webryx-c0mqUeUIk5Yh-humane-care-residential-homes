@@ -61,4 +61,7 @@ Dates are "YYYY-MM-DD", months "YYYY-MM", shifts "s1" (9am-9pm), "s2" (5pm-9pm),
 - shiftRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "approved" | "declined"), createdAt, decidedAt
 - callOutRequests/{date_shift_staffId}: month, date, shift, staffId, status ("pending" | "confirmed" | "kept"), createdAt, decidedAt. Sent by the employee, or written when a manager records a call-out.
 - availabilityReminders/{date}: month, startedAt or finishedAt, sent ([staffId]), failed ([staffId]). Written by the reminder function so a day is never sent twice.
+- scheduleEmails/{month_publishedAt_all|changed}: month, sent, failedIds. Written by sendScheduleEmails so one posting is emailed once.
+- emulatorOutbox (top level, local emulator only): emails the functions would have sent. Real mail is never sent from the emulator.
+- shiftRequests and callOutRequests also get emailedStatus and emailedAt from sendDecisionEmail.
 - settings/scheduling: callOutPhone, updatedAt. Staff can read it.
